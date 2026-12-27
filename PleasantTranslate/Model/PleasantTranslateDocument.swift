@@ -36,7 +36,12 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
         self.translationService = initialTranslationService
         self.targetLanguage = targetLanguageHandlers
             .first(where: { $0.twoLetterCode == Self.lastTargetLanguage }) ?? JapaneseTargetLanguageHandler.self
-        self.sourceLanguage = EnglishSourceLanguageHandler()
+        if let resolved = Self.sourceLanguageHandler(for: Self.lastSourceLanguage),
+           !resolved.isFallback || initialTranslationService.supportsFallbackSourceLanguages {
+            self.sourceLanguage = resolved
+        } else {
+            self.sourceLanguage = EnglishSourceLanguageHandler()
+        }
 
         selectedProcessorId = .none
         
@@ -48,10 +53,6 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
             processors.append(processor)
         }
         self.processors = processors
-        if let resolved = sourceLanguageHandler(for: Self.lastSourceLanguage),
-           !resolved.isFallback || initialTranslationService.supportsFallbackSourceLanguages {
-            self.sourceLanguage = resolved
-        }
         addBindings()
         logger.info("Document initialized with \(self.processors.count) processors")
     }
@@ -69,7 +70,12 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
         self.translationService = initialTranslationService
         self.targetLanguage = targetLanguageHandlers
             .first(where: { $0.twoLetterCode == dto.targetLanguage }) ?? JapaneseTargetLanguageHandler.self
-        self.sourceLanguage = EnglishSourceLanguageHandler()
+        if let resolved = Self.sourceLanguageHandler(for: dto.sourceLanguage),
+           !resolved.isFallback || initialTranslationService.supportsFallbackSourceLanguages {
+            self.sourceLanguage = resolved
+        } else {
+            self.sourceLanguage = EnglishSourceLanguageHandler()
+        }
                 
         selectedProcessorId = .none
         
@@ -88,10 +94,6 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
             }
         }
         self.processors = processors
-        if let resolved = sourceLanguageHandler(for: dto.sourceLanguage),
-           !resolved.isFallback || initialTranslationService.supportsFallbackSourceLanguages {
-            self.sourceLanguage = resolved
-        }
         addBindings()
         logger.info("Document loaded with \(self.processors.count) processors")
     }
@@ -117,7 +119,7 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
     }
     
     // MARK: - API
-    func sourceLanguageHandler(for twoLetterCode: LanguageTwoLetterCode) -> (any SourceLanguageHandler)? {
+    static func sourceLanguageHandler(for twoLetterCode: LanguageTwoLetterCode) -> (any SourceLanguageHandler)? {
         if let handlerType = sourceLanguageHandlers.first(where: { $0.twoLetterCode == twoLetterCode }) {
             return handlerType.init()
         }
@@ -125,6 +127,10 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
             return GenericSourceLanguageHandler(language: nlLanguage)
         }
         return nil
+    }
+
+    func sourceLanguageHandler(for twoLetterCode: LanguageTwoLetterCode) -> (any SourceLanguageHandler)? {
+        Self.sourceLanguageHandler(for: twoLetterCode)
     }
     
     var targetLanguageHandler: any TargetLanguageHandler { targetLanguage.init() }
@@ -136,7 +142,7 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
     
     // MARK: - ViewModel
     lazy var explicitSourceLanguages: [DisplayableOption<LanguageTwoLetterCode, any SourceLanguageHandler>] = {
-        sourceLanguageHandlers.map {
+        Self.sourceLanguageHandlers.map {
             let handler = $0.init()
             return DisplayableOption(displayName: handler.displayName,
                                      id: handler.twoLetterCode,
@@ -145,7 +151,7 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
     }()
 
     lazy var fallbackSourceLanguages: [DisplayableOption<LanguageTwoLetterCode, any SourceLanguageHandler>] = {
-        let explicitCodes = Set(sourceLanguageHandlers.map { $0.twoLetterCode })
+        let explicitCodes = Set(Self.sourceLanguageHandlers.map { $0.twoLetterCode })
         return NLLanguage.allSupportedLanguages
             .filter { !explicitCodes.contains($0.rawValue) }
             .map { GenericSourceLanguageHandler(language: $0) }
@@ -233,7 +239,7 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
         return list
     }()
     
-    private let sourceLanguageHandlers: [any SourceLanguageHandler.Type] = [
+    private static let sourceLanguageHandlers: [any SourceLanguageHandler.Type] = [
         EnglishSourceLanguageHandler.self,
         GermanSourceLanguageHandler.self,
         FrenchSourceLanguageHandler.self,

@@ -50,6 +50,7 @@ class TranslationProcessor: Processor {
     override func initalSetup(inputProvider: Processor?, document: PleasantTranslateDocument) {
         super.initalSetup(inputProvider: inputProvider, document: document)
         translationServiceName = document.translationService.displayName
+        addDocumentBindings()
     }
     
     override func encode(to encoder: Encoder) throws {
@@ -66,24 +67,8 @@ class TranslationProcessor: Processor {
     
     override func addBindings() {
         super.addBindings()
-        
-        document?.$translationService
-            .map({ $0.displayName })
-            .assign(to: &$translationServiceName)
-                
-        document?.$translationService
-            .sink(receiveValue: { [weak self] _ in
-                guard let self else { return }
-                Task { await self.resetProcessor() }
-            })
-            .store(in: &bindings)
 
-        document?.$targetLanguage
-            .sink(receiveValue: { [weak self] _ in
-                guard let self else { return }
-                Task { await self.resetProcessor() }
-            })
-            .store(in: &bindings)
+        addDocumentBindings()
 
         $contextMode
             .dropFirst()
@@ -155,6 +140,52 @@ class TranslationProcessor: Processor {
         glossarySource = ""
         glossaryTarget = ""
         resetProcessor()
+    }
+
+    private func addDocumentBindings() {
+        documentBindings.removeAll()
+        guard let document else { return }
+
+        document.$translationService
+            .map { $0.displayName }
+            .sink { [weak self] name in
+                self?.translationServiceName = name
+            }
+            .store(in: &documentBindings)
+
+        let serviceChanged = document.$translationService
+            .map { $0.identifier }
+            .removeDuplicates()
+            .dropFirst()
+            .map { _ in () }
+        let sourceChanged = document.$sourceLanguage
+            .map { $0.twoLetterCode }
+            .removeDuplicates()
+            .dropFirst()
+            .map { _ in () }
+        let targetChanged = document.$targetLanguage
+            .map { $0.twoLetterCode }
+            .removeDuplicates()
+            .dropFirst()
+            .map { _ in () }
+
+        Publishers.Merge3(serviceChanged, sourceChanged, targetChanged)
+            .sink { [weak self] in
+                self?.resetGlossaryAndProcessor()
+            }
+            .store(in: &documentBindings)
+    }
+
+    private func resetGlossaryAndProcessor() {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                self.clearGlossary()
+            }
+        } else {
+            Task { @MainActor in
+                self.clearGlossary()
+            }
+        }
     }
     
     override func process(input: Any?) async -> Result<Any, Error> {
@@ -469,6 +500,7 @@ class TranslationProcessor: Processor {
     private var glossaryTarget: String = ""
     private var originalSentences: [Sentence]?
     private var bindings: [AnyCancellable] = []
+    private var documentBindings: [AnyCancellable] = []
     
     // MARK: - Constants
     private let durationFormatter: DateComponentsFormatter = {

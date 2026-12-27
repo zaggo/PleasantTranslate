@@ -257,4 +257,110 @@ final class TranslationContextTests: XCTestCase {
         XCTAssertEqual(processor.detectedContext, "British period drama, formal register.")
         XCTAssertEqual(MockFailingAutoDetectTranslator.detectCallCount, 1)
     }
+
+    @MainActor
+    func testSwitchingSourceLanguageResetsGlossary() {
+        let document = PleasantTranslateDocument()
+        let originalSource = document.sourceLanguage
+        let originalTarget = document.targetLanguage
+        let originalService = document.translationService
+        defer {
+            document.sourceLanguage = originalSource
+            document.targetLanguage = originalTarget
+            document.translationService = originalService
+        }
+
+        document.sourceLanguage = EnglishSourceLanguageHandler()
+        document.targetLanguage = GermanTargetLanguageHandler.self
+        document.translationService = GoogleTranslator.self
+
+        let processor = TranslationProcessor(inputProvider: nil, document: document)
+        processor.glossary = ["Hello": "Hallo"]
+
+        document.sourceLanguage = FrenchSourceLanguageHandler()
+
+        XCTAssertTrue(processor.glossary.isEmpty)
+    }
+
+    @MainActor
+    func testSwitchingTargetLanguageResetsGlossary() {
+        let document = PleasantTranslateDocument()
+        let originalSource = document.sourceLanguage
+        let originalTarget = document.targetLanguage
+        let originalService = document.translationService
+        defer {
+            document.sourceLanguage = originalSource
+            document.targetLanguage = originalTarget
+            document.translationService = originalService
+        }
+
+        document.sourceLanguage = EnglishSourceLanguageHandler()
+        document.targetLanguage = GermanTargetLanguageHandler.self
+        document.translationService = GoogleTranslator.self
+
+        let processor = TranslationProcessor(inputProvider: nil, document: document)
+        processor.glossary = ["Hello": "Hallo"]
+
+        document.targetLanguage = EnglishTargetLanguageHandler.self
+
+        XCTAssertTrue(processor.glossary.isEmpty)
+    }
+
+    @MainActor
+    func testSwitchingTranslationServiceResetsGlossary() {
+        let document = PleasantTranslateDocument()
+        let originalSource = document.sourceLanguage
+        let originalTarget = document.targetLanguage
+        let originalService = document.translationService
+        defer {
+            document.sourceLanguage = originalSource
+            document.targetLanguage = originalTarget
+            document.translationService = originalService
+        }
+
+        document.sourceLanguage = EnglishSourceLanguageHandler()
+        document.targetLanguage = GermanTargetLanguageHandler.self
+        document.translationService = GoogleTranslator.self
+
+        let processor = TranslationProcessor(inputProvider: nil, document: document)
+        processor.glossary = ["Hello": "Hallo"]
+
+        document.translationService = DeeplTranslator.self
+
+        XCTAssertTrue(processor.glossary.isEmpty)
+    }
+
+    @MainActor
+    func testDecodedTranslationProcessorPreservesGlossaryAndResetsOnSwitch() throws {
+        let document = PleasantTranslateDocument()
+        let originalSource = document.sourceLanguage
+        let originalTarget = document.targetLanguage
+        let originalService = document.translationService
+        defer {
+            document.sourceLanguage = originalSource
+            document.targetLanguage = originalTarget
+            document.translationService = originalService
+        }
+
+        document.sourceLanguage = GermanSourceLanguageHandler()
+        document.targetLanguage = EnglishTargetLanguageHandler.self
+        document.translationService = GoogleTranslator.self
+
+        let json = """
+        {
+            "isUIExpanded": false,
+            "glossarySource": "de",
+            "glossaryTarget": "en",
+            "glossary": { "Hallo": "Hello" }
+        }
+        """
+        let data = try XCTUnwrap(json.data(using: .utf8))
+        let processor = try JSONDecoder().decode(TranslationProcessor.self, from: data)
+        processor.initalSetup(inputProvider: nil, document: document)
+
+        XCTAssertEqual(processor.glossary, ["Hallo": "Hello"])
+
+        document.translationService = DeeplTranslator.self
+        XCTAssertTrue(processor.glossary.isEmpty)
+    }
 }
