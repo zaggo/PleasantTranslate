@@ -47,7 +47,7 @@ struct EnglishTargetLanguageHandler: TargetLanguageHandler {
     let tokenizer = NLTokenizer(unit: .word)
     
     // MARK: - Constants
-    let splitAfterTriggers = [",", ".", "…", ")", "}", "]", ":"]
+    let splitAfterTriggers = [",", ".", "!", "?", ";", "…", ")", "}", "]", ":"]
     let splitBeforeTriggers = ["(", "[", "{"]
     let splitBeforeWordTriggers = ["and", "or", "but"]
     let splitAfterWordTriggers: [String] = []

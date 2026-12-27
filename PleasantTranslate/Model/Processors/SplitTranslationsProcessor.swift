@@ -120,24 +120,24 @@ class SplitTranslationsProcessor: Processor {
         let targetLanguageHandler = document.targetLanguageHandler
         
         var translatedSubtitlesByIndex: [Int: Subtitle] = [:]
+        var lineOffsetsBySubtitleIndex: [Int: Int] = [:]
+        var lastSentenceBySubtitleIndex: [Int: Sentence] = [:]
         
         for sentence in translatedSentences {
             let lineSplits = sentence.calculateSplits(subtitles: originalSubtitles,
                                                       targetLanguageHandler: targetLanguageHandler)
             var splittedLines = sentence.split(at: lineSplits)
             
-            var isMoreThan2Lines = false
-            var lineOffset = 0
             for lineSplit in lineSplits {
                 guard originalSubtitles.indices.contains(lineSplit.subtitleIndex) else { continue }
                 var translatedSubtitle: Subtitle
                 if let existing = translatedSubtitlesByIndex[lineSplit.subtitleIndex] {
                     translatedSubtitle = existing
                 } else {
-                    lineOffset = 0
                     translatedSubtitle = originalSubtitles[lineSplit.subtitleIndex].copyByReplacing(lines: [])
                 }
                 
+                let lineOffset = lineOffsetsBySubtitleIndex[lineSplit.subtitleIndex, default: 0]
                 var isLineExisting = translatedSubtitle.lines.indices.contains(lineSplit.lineIndex+lineOffset)
                 var line = isLineExisting ? translatedSubtitle.lines[lineSplit.lineIndex+lineOffset] : ""
                 var isVirtualSplit = lineSplit.isVirtualSplit
@@ -162,25 +162,33 @@ class SplitTranslationsProcessor: Processor {
                     }
                     translatedSubtitle.lines = lines
                 }
-                if translatedSubtitle.lines.count > 2 {
-                    isMoreThan2Lines = true
-                }
                 translatedSubtitlesByIndex[lineSplit.subtitleIndex] = translatedSubtitle
+                lastSentenceBySubtitleIndex[lineSplit.subtitleIndex] = sentence
                 
                 if isVirtualSplit {
-                    lineOffset += 1
-                    if isMoreThan2Lines {
-                        await addIssue(.init(sentence: sentence, reason: .moreThan2Lines))
-                    } else {
+                    lineOffsetsBySubtitleIndex[lineSplit.subtitleIndex, default: 0] += 1
+                    if translatedSubtitle.lines.count <= 2 {
                         await addIssue(.init(sentence: sentence, reason: .longLineSplit))
                     }
-                } else if isMoreThan2Lines {
-                    await addIssue(.init(sentence: sentence, reason: .moreThan2Lines))
                 }
             }
         }
         
-        let translatedSubtitles = translatedSubtitlesByIndex.keys.sorted().compactMap { translatedSubtitlesByIndex[$0] }
+        var translatedSubtitles: [Subtitle] = []
+        for subtitleIndex in translatedSubtitlesByIndex.keys.sorted() {
+            guard var subtitle = translatedSubtitlesByIndex[subtitleIndex] else { continue }
+            if subtitle.lines.count > 2 {
+                let targetLineCount = originalSubtitles[subtitleIndex].lines.count
+                let rebalanced = Self.rebalanceLines(subtitle.lines,
+                                                     targetLineCount: targetLineCount,
+                                                     targetLanguageHandler: targetLanguageHandler)
+                subtitle = subtitle.copyByReplacing(lines: rebalanced)
+            }
+            if subtitle.lines.count > 2, let sentence = lastSentenceBySubtitleIndex[subtitleIndex] {
+                await addIssue(.init(sentence: sentence, reason: .moreThan2Lines))
+            }
+            translatedSubtitles.append(subtitle)
+        }
         
         await MainActor.run {
             self.translatedSubtitles = translatedSubtitles
@@ -196,6 +204,106 @@ class SplitTranslationsProcessor: Processor {
     @MainActor
     private func addIssue(_ issue: Issue) {
         self.issues.append(issue)
+    }
+
+    private static func rebalanceLines(_ lines: [String],
+                                       targetLineCount: Int,
+                                       targetLanguageHandler: any TargetLanguageHandler) -> [String] {
+        guard !lines.isEmpty else { return lines }
+
+        var joined = lines[0]
+        for line in lines.dropFirst() {
+            joined = targetLanguageHandler.append(senctenceWithText: line, to: joined)
+                .trimmingCharacters(in: .whitespaces)
+        }
+
+        // Keep each dialogue turn ("- ...") on its own line first.
+        let rawTurns = joined.components(separatedBy: " - ")
+        var segments: [String] = []
+        for (index, turn) in rawTurns.enumerated() {
+            let trimmed = turn.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            segments.append(index == 0 ? trimmed : "- \(trimmed)")
+        }
+
+        var resultLines: [String] = []
+        for segment in segments {
+            resultLines.append(contentsOf: wrapSegment(segment, targetLanguageHandler: targetLanguageHandler))
+        }
+
+        // If we still exceed the source subtitle's line count, merge adjacent lines
+        // without exceeding maxLineLength (relaxing the dialogue-dash-per-line rule).
+        while resultLines.count > targetLineCount && resultLines.count > 1 {
+            var bestMergeIndex: Int?
+            var bestMergedText: String?
+            var bestLength = Int.max
+
+            for index in 0..<(resultLines.count - 1) {
+                let candidate = targetLanguageHandler.append(senctenceWithText: resultLines[index + 1],
+                                                             to: resultLines[index])
+                    .trimmingCharacters(in: .whitespaces)
+                if candidate.count <= targetLanguageHandler.maxLineLength && candidate.count < bestLength {
+                    bestLength = candidate.count
+                    bestMergeIndex = index
+                    bestMergedText = candidate
+                }
+            }
+
+            guard let mergeIndex = bestMergeIndex, let mergedText = bestMergedText else {
+                break
+            }
+            resultLines.replaceSubrange(mergeIndex...(mergeIndex + 1), with: [mergedText])
+        }
+
+        return resultLines
+    }
+
+    private static func wrapSegment(_ segment: String,
+                                    targetLanguageHandler: any TargetLanguageHandler) -> [String] {
+        let maxLength = targetLanguageHandler.maxLineLength
+        guard segment.count > maxLength, maxLength > 0 else {
+            return [segment]
+        }
+
+        let lineCount = max(2, Int(ceil(Double(segment.count) / Double(maxLength))))
+        let baseLength = segment.count / lineCount
+        var remainder = segment.count % lineCount
+        var cumulative = 0
+        var dummySplits: [LineSplitInfo] = []
+
+        for index in 0..<lineCount {
+            let chunkLength = baseLength + (remainder > 0 ? 1 : 0)
+            if remainder > 0 { remainder -= 1 }
+            cumulative += chunkLength
+            dummySplits.append(LineSplitInfo(id: "rebalance-\(index)",
+                                             line: segment,
+                                             subtitleIndex: 0,
+                                             lineIndex: 0,
+                                             isVirtualSplit: false,
+                                             percentage: 1.0 / Double(lineCount),
+                                             proposedSplitPosition: cumulative))
+        }
+
+        let optimizedSplits = targetLanguageHandler.optimizeSplits(for: segment, splits: dummySplits)
+        var fragments: [String] = []
+        var lowerBound = segment.startIndex
+        for split in optimizedSplits.dropLast() {
+            guard let upperBound = segment.index(lowerBound,
+                                                 offsetBy: split.proposedSplitPosition,
+                                                 limitedBy: segment.endIndex) else {
+                break
+            }
+            let fragment = String(segment[lowerBound..<upperBound]).trimmingCharacters(in: .whitespaces)
+            if !fragment.isEmpty {
+                fragments.append(fragment)
+            }
+            lowerBound = upperBound
+        }
+        let trailing = String(segment[lowerBound..<segment.endIndex]).trimmingCharacters(in: .whitespaces)
+        if !trailing.isEmpty {
+            fragments.append(trailing)
+        }
+        return fragments.isEmpty ? [segment] : fragments
     }
     
     // MARK: - Publishers
