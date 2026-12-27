@@ -22,6 +22,7 @@
 //  along with PleasantTranslate. If not, see <http://www.gnu.org/licenses/>.
 //
 
+import CryptoKit
 import Foundation
 import SwiftUI
 import os
@@ -59,6 +60,9 @@ protocol Translator: AnyObject, Identifiable {
     static var supportsAutoContextDetection: Bool { get }
     var translationContext: String? { get set }
     func detectTranslationContext(filename: String?, sampleLines: [String]) async throws -> String
+
+    static var supportsFallbackSourceLanguages: Bool { get }
+    static func fetchSupportedSourceLanguages(apiKey: String, urlSession: URLSession) async throws -> Set<String>?
 }
 
 // MARK: Default Settings View & Usage
@@ -80,6 +84,67 @@ extension Translator {
         set {}
     }
     func detectTranslationContext(filename: String?, sampleLines: [String]) async throws -> String { "" }
+}
+
+// MARK: Default Fallback Source Language Capabilities
+extension Translator {
+    static var supportsFallbackSourceLanguages: Bool { false }
+
+    static func fetchSupportedSourceLanguages(apiKey: String, urlSession: URLSession) async throws -> Set<String>? {
+        nil
+    }
+
+    static func resolveSourceLanguageCode(_ code: String, supportedLanguages: Set<String>) -> String? {
+        let lookup = Dictionary(
+            supportedLanguages.map { ($0.lowercased(), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+
+        if let exactMatch = lookup[code.lowercased()] {
+            return exactMatch
+        }
+
+        if let hyphenIndex = code.firstIndex(of: "-") {
+            let baseSubtag = String(code[..<hyphenIndex]).lowercased()
+            if let baseMatch = lookup[baseSubtag] {
+                return baseMatch
+            }
+        }
+
+        return nil
+    }
+}
+
+/// Thread-safe in-memory cache of supported source language codes keyed by translator identifier and API key hash.
+final class SourceLanguageSupportCache: @unchecked Sendable {
+    static let shared = SourceLanguageSupportCache()
+
+    private struct CacheKey: Hashable {
+        let identifier: TranslatorIdentifier
+        let apiKeyHash: Data
+    }
+
+    private let lock = NSLock()
+    private var storage: [CacheKey: Set<String>] = [:]
+
+    func cachedLanguages(for identifier: TranslatorIdentifier, apiKey: String) -> Set<String>? {
+        let key = makeKey(identifier: identifier, apiKey: apiKey)
+        lock.lock()
+        defer { lock.unlock() }
+        return storage[key]
+    }
+
+    func store(_ languages: Set<String>, for identifier: TranslatorIdentifier, apiKey: String) {
+        let key = makeKey(identifier: identifier, apiKey: apiKey)
+        lock.lock()
+        defer { lock.unlock() }
+        storage[key] = languages
+    }
+
+    private func makeKey(identifier: TranslatorIdentifier, apiKey: String) -> CacheKey {
+        let digest = SHA256.hash(data: Data(apiKey.utf8))
+        return CacheKey(identifier: identifier, apiKeyHash: Data(digest))
+    }
 }
 
 // MARK: Identifiable Protocol
@@ -165,6 +230,7 @@ enum TranslatorError: LocalizedError {
     case noTranslation
     case translationCancelled
     case translationIssue(String)
+    case unsupportedSourceLanguage(languageName: String, serviceName: String)
 
     var errorDescription: String? {
         switch self {
@@ -184,6 +250,16 @@ enum TranslatorError: LocalizedError {
             return NSLocalizedString("Translation was cancelled.", comment: "")
         case let .translationIssue(issue):
             return String(format: NSLocalizedString("Translation error: %@", comment: ""), issue)
+        case let .unsupportedSourceLanguage(languageName, serviceName):
+            return String(
+                format: NSLocalizedString(
+                    "The selected translation backend (%@) does not support '%@' as a source language. This is a limitation of %@, not PleasantTranslate.",
+                    comment: ""
+                ),
+                serviceName,
+                languageName,
+                serviceName
+            )
         }
     }
 

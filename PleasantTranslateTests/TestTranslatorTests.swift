@@ -136,4 +136,39 @@ final class TestTranslatorTests: XCTestCase {
         XCTAssertFalse(TestTranslator.needsApiKey)
         XCTAssertNotNil(TestTranslator.settingsView)
     }
+
+    func testResolveSourceLanguageCode() {
+        let supported: Set<String> = ["en", "es", "zh"]
+        XCTAssertEqual(TestTranslator.resolveSourceLanguageCode("es", supportedLanguages: supported), "es")
+        XCTAssertEqual(TestTranslator.resolveSourceLanguageCode("ES", supportedLanguages: supported), "es")
+        XCTAssertEqual(TestTranslator.resolveSourceLanguageCode("zh-Hans", supportedLanguages: supported), "zh")
+        XCTAssertNil(TestTranslator.resolveSourceLanguageCode("tlh", supportedLanguages: supported))
+    }
+
+    func testUnsupportedSourceLanguageErrorDescription() {
+        let error = TranslatorError.unsupportedSourceLanguage(languageName: "Spanish", serviceName: "DeepL")
+        let description = error.errorDescription ?? ""
+        XCTAssertTrue(description.contains("DeepL"))
+        XCTAssertTrue(description.contains("Spanish"))
+        XCTAssertTrue(description.contains("not PleasantTranslate"))
+    }
+
+    func testDefaultFallbackSourceLanguageCapabilities() async throws {
+        XCTAssertFalse(TestTranslator.supportsFallbackSourceLanguages)
+        let fetched = try await TestTranslator.fetchSupportedSourceLanguages(apiKey: "key", urlSession: .shared)
+        XCTAssertNil(fetched)
+    }
+
+    func testSourceLanguageSupportCacheSeparatesTranslatorAndApiKey() {
+        let cache = SourceLanguageSupportCache()
+        XCTAssertNil(cache.cachedLanguages(for: "deepl", apiKey: "key-1"))
+
+        cache.store(["en", "es"], for: "deepl", apiKey: "key-1")
+        cache.store(["en", "fr"], for: "deepl", apiKey: "key-2")
+        cache.store(["en", "de"], for: "google", apiKey: "key-1")
+
+        XCTAssertEqual(cache.cachedLanguages(for: "deepl", apiKey: "key-1"), ["en", "es"])
+        XCTAssertEqual(cache.cachedLanguages(for: "deepl", apiKey: "key-2"), ["en", "fr"])
+        XCTAssertEqual(cache.cachedLanguages(for: "google", apiKey: "key-1"), ["en", "de"])
+    }
 }
