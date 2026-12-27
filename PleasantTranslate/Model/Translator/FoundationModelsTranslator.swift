@@ -11,7 +11,7 @@ import Translation
 
 @available(macOS 26.0, *)
 class FoundationModelsTranslator: Translator {
-    static var displayName: String { NSLocalizedString("Apple", comment: "") }
+    static var displayName: String { NSLocalizedString("Apple (on Device)", comment: "") }
     static var identifier: TranslatorIdentifier { "apple.translationSession" }
     
     // MARK: - Initialization
