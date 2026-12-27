@@ -33,16 +33,22 @@ struct Sentence: Identifiable {
     }
 
     func calculateSplits(subtitles: [Subtitle],
-                         targetLanguageHandler: any TargetLanguageHandler) -> [LineSplitInfo] {
+                         targetLanguageHandler: any TargetLanguageHandler,
+                         preserveFormattingTags: Bool = false) -> [LineSplitInfo] {
         
         // Calculate length of the translated text
-        let targetTextLength = textForSplitting.count
+        let targetTextLength = preserveFormattingTags
+            ? FormattingTagHelper.visibleCount(of: textForSplitting)
+            : textForSplitting.count
         
         // Calculate length of the original Text
         let sourceTextLength = sources.reduce(0) { total, source in
             let line = subtitles[source.subtitleIndex].lines[source.lineIndex]
-            let sourceLine = line[source.range]
-            return total + sourceLine.count
+            let sourceLine = String(line[source.range])
+            let length = preserveFormattingTags
+                ? FormattingTagHelper.visibleCount(of: sourceLine)
+                : sourceLine.count
+            return total + length
         }
         
         if sourceTextLength == 0 {
@@ -62,8 +68,11 @@ struct Sentence: Identifiable {
         // Calculate how many percent of the whole sentence is in each original subtite line
         let sourceLinePercentage = sources.map { source -> Double in
             let line = subtitles[source.subtitleIndex].lines[source.lineIndex]
-            let sourceLine = line[source.range]
-            return Double(sourceLine.count)/Double(sourceTextLength)
+            let sourceLine = String(line[source.range])
+            let length = preserveFormattingTags
+                ? FormattingTagHelper.visibleCount(of: sourceLine)
+                : sourceLine.count
+            return Double(length)/Double(sourceTextLength)
         }
         
         // Calculate the theoretical split position of the translated text
@@ -122,7 +131,8 @@ struct Sentence: Identifiable {
         // This will optimize the splits, so the line doesn't split in the middle of
         // a word
         return targetLanguageHandler.optimizeSplits(for: textForSplitting,
-                                                    splits:lineSplits)
+                                                    splits: lineSplits,
+                                                    preserveFormattingTags: preserveFormattingTags)
     }
     
     var textForSplitting: String {
@@ -133,9 +143,35 @@ struct Sentence: Identifiable {
         return out
     }
     
-    func split(at splits: [LineSplitInfo]) -> [String] {
+    func split(at splits: [LineSplitInfo], preserveFormattingTags: Bool = false) -> [String] {
         var fragments: [String] = []
         let textToSplit = textForSplitting
+
+        if preserveFormattingTags {
+            let mapper = TaggedTextMapper(taggedText: textToSplit)
+            let plainText = mapper.plainText
+            var plainLowerBound = plainText.startIndex
+
+            for split in splits.dropLast() {
+                guard let plainUpperBound = plainText.index(plainLowerBound,
+                                                            offsetBy: split.proposedSplitPosition,
+                                                            limitedBy: plainText.endIndex) else {
+                    let taggedRange = mapper.taggedRange(forPlainRange: plainLowerBound..<plainText.endIndex)
+                    let fragment = String(textToSplit[taggedRange]).trimmingCharacters(in: .whitespaces)
+                    fragments.append(fragment)
+                    return FormattingTagHelper.balanceTagsAcrossFragments(fragments)
+                }
+                let taggedRange = mapper.taggedRange(forPlainRange: plainLowerBound..<plainUpperBound)
+                let fragment = String(textToSplit[taggedRange]).trimmingCharacters(in: .whitespaces)
+                fragments.append(fragment)
+                plainLowerBound = plainUpperBound
+            }
+            let trailingRange = mapper.taggedRange(forPlainRange: plainLowerBound..<plainText.endIndex)
+            let trailingFragment = String(textToSplit[trailingRange]).trimmingCharacters(in: .whitespaces)
+            fragments.append(trailingFragment)
+            return FormattingTagHelper.balanceTagsAcrossFragments(fragments)
+        }
+
         var lowerBound = textToSplit.startIndex
         for split in splits.dropLast() {
             guard let upperBound = textToSplit.index(lowerBound, offsetBy: split.proposedSplitPosition, limitedBy: textToSplit.endIndex) else {
@@ -189,12 +225,16 @@ extension Sentence {
         var lastStart = out.startIndex
         var colorIndex = 0
         for split in splitInfos.dropLast() {
-            let endIndex = out.index(lastStart, offsetByCharacters: split.proposedSplitPosition)
+            let remaining = out.characters.distance(from: lastStart, to: out.endIndex)
+            let offset = min(max(0, split.proposedSplitPosition), remaining)
+            let endIndex = out.index(lastStart, offsetByCharacters: offset)
             out[lastStart..<endIndex].foregroundColor = Self.lineSplitColors[colorIndex]
             lastStart = endIndex
             colorIndex = 1 - colorIndex
         }
-        out[lastStart..<out.endIndex].foregroundColor = Self.lineSplitColors[colorIndex]
+        if lastStart < out.endIndex {
+            out[lastStart..<out.endIndex].foregroundColor = Self.lineSplitColors[colorIndex]
+        }
         return out
     }
     

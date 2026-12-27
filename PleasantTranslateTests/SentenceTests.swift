@@ -167,4 +167,83 @@ final class SentenceTests: XCTestCase {
         XCTAssertEqual(splitLines[safe: 7], "したことを\"")
 
     }
+
+    func testCalculateSplitsIgnoresTagCharactersForLength() throws {
+        // JapaneseTargetLanguageHandler has maxLineLength == 40.
+        // 38 visible characters + 7 tag characters ("<i>" + "</i>") = 45 raw characters.
+        let targetLanguageHandler = JapaneseTargetLanguageHandler()
+        let line = "<i>12345678901234567890123456789012345678</i>"
+        XCTAssertEqual(FormattingTagHelper.visibleCount(of: line), 38)
+        XCTAssertEqual(line.count, 45)
+
+        let sentence = Sentence(
+            text: line,
+            extras: [],
+            sources: [SentenceSource(subtitleIndex: 0, lineIndex: 0, range: line.fullRange)]
+        )
+        let subtitle = Subtitle(id: "1", timecode: .sample, lines: [line])
+
+        let splits = sentence.calculateSplits(
+            subtitles: [subtitle],
+            targetLanguageHandler: targetLanguageHandler,
+            preserveFormattingTags: true
+        )
+
+        XCTAssertEqual(splits.count, 1)
+        XCTAssertFalse(try XCTUnwrap(splits.first).isVirtualSplit)
+    }
+
+    func testSplitBalancesInlineTagsAcrossLines() throws {
+        let targetLanguageHandler = EnglishTargetLanguageHandler()
+        let lines = [
+            "<i>This is a really long",
+            "italicized line</i>"
+        ]
+        let sentence = Sentence(
+            text: "<i>This is a really long italicized line</i>",
+            extras: [],
+            sources: [
+                SentenceSource(subtitleIndex: 0, lineIndex: 0, range: lines[0].fullRange),
+                SentenceSource(subtitleIndex: 0, lineIndex: 1, range: lines[1].fullRange)
+            ]
+        )
+        let subtitle = Subtitle(id: "1", timecode: .sample, lines: lines)
+
+        let splits = sentence.calculateSplits(
+            subtitles: [subtitle],
+            targetLanguageHandler: targetLanguageHandler,
+            preserveFormattingTags: true
+        )
+        let splitLines = sentence.split(at: splits, preserveFormattingTags: true)
+
+        XCTAssertEqual(splitLines, [
+            "<i>This is a really long</i>",
+            "<i>italicized line</i>"
+        ])
+    }
+
+    func testSplitTranslationsReappliesOuterTags() async throws {
+        let doc = PleasantTranslateDocument.sample
+        doc.targetLanguage = GermanTargetLanguageHandler.self
+        let importProcessor = try XCTUnwrap(doc.processors.first(where: { $0 is ImportProcessor }) as? ImportProcessor)
+        importProcessor.htmlTagHandling = .keepBasicFormatting
+
+        let preWasher = PrewashProcessor(inputProvider: nil, document: doc)
+        let processor = SplitTranslationsProcessor(inputProvider: preWasher, document: doc)
+
+        let rawLine = "<i>Hello world</i>"
+        let innerRange = try XCTUnwrap(rawLine.range(of: "Hello world"))
+        let subtitles: [Subtitle] = [.sample(withLines: [rawLine])]
+
+        let source = SentenceSource(subtitleIndex: 0, lineIndex: 0, range: innerRange, outerTags: ["i"])
+        let sentence = Sentence(text: "Hallo Welt", extras: [], sources: [source])
+        let translations: ([Sentence], [Sentence]) = ([sentence], [sentence])
+
+        await preWasher.processAndCacheResultsForUnitTest(input: subtitles)
+
+        let processed: [Subtitle] = try await processor.process(input: translations).extractSuccessResult()
+
+        XCTAssertEqual(processed.count, 1)
+        XCTAssertEqual(processed[safe: 0]?.lines, ["<i>Hallo Welt</i>"])
+    }
 }

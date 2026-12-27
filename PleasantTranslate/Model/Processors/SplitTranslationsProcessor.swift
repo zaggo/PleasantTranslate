@@ -118,15 +118,18 @@ class SplitTranslationsProcessor: Processor {
         }
         
         let targetLanguageHandler = document.targetLanguageHandler
+        let preserveFormattingTags = (document.processors.first(where: { $0 is ImportProcessor }) as? ImportProcessor)?.htmlTagHandling == .keepBasicFormatting
         
         var translatedSubtitlesByIndex: [Int: Subtitle] = [:]
         var lineOffsetsBySubtitleIndex: [Int: Int] = [:]
         var lastSentenceBySubtitleIndex: [Int: Sentence] = [:]
+        var outerTagsBySubtitleAndLine: [Int: [Int: [[String]]]] = [:]
         
         for sentence in translatedSentences {
             let lineSplits = sentence.calculateSplits(subtitles: originalSubtitles,
-                                                      targetLanguageHandler: targetLanguageHandler)
-            var splittedLines = sentence.split(at: lineSplits)
+                                                      targetLanguageHandler: targetLanguageHandler,
+                                                      preserveFormattingTags: preserveFormattingTags)
+            var splittedLines = sentence.split(at: lineSplits, preserveFormattingTags: preserveFormattingTags)
             
             for lineSplit in lineSplits {
                 guard originalSubtitles.indices.contains(lineSplit.subtitleIndex) else { continue }
@@ -146,7 +149,8 @@ class SplitTranslationsProcessor: Processor {
                 } else {
                     let translatedLine = splittedLines.removeFirst()
                     let appended = targetLanguageHandler.append(senctenceWithText: translatedLine, to: line)
-                    if appended.count > targetLanguageHandler.maxLineLength && translatedSubtitle.lines.count < 3 {
+                    let appendedLength = preserveFormattingTags ? FormattingTagHelper.visibleCount(of: appended) : appended.count
+                    if appendedLength > targetLanguageHandler.maxLineLength && translatedSubtitle.lines.count < 3 {
                         isLineExisting = false
                         line = translatedLine
                         isVirtualSplit = true
@@ -155,12 +159,23 @@ class SplitTranslationsProcessor: Processor {
                     }
                     
                     var lines = translatedSubtitle.lines
+                    let targetLineIndex: Int
                     if isLineExisting {
-                        lines[lineSplit.lineIndex+lineOffset] = line.trimmingCharacters(in: CharacterSet.whitespaces)
+                        targetLineIndex = lineSplit.lineIndex + lineOffset
+                        lines[targetLineIndex] = line.trimmingCharacters(in: CharacterSet.whitespaces)
                     } else {
                         lines.append(line.trimmingCharacters(in: CharacterSet.whitespaces))
+                        targetLineIndex = lines.count - 1
                     }
                     translatedSubtitle.lines = lines
+
+                    if preserveFormattingTags {
+                        let sourceOuterTags = sentence.sources.first(where: {
+                            $0.subtitleIndex == lineSplit.subtitleIndex && $0.lineIndex == lineSplit.lineIndex
+                        })?.outerTags ?? []
+                        outerTagsBySubtitleAndLine[lineSplit.subtitleIndex, default: [:]][targetLineIndex, default: []]
+                            .append(sourceOuterTags)
+                    }
                 }
                 translatedSubtitlesByIndex[lineSplit.subtitleIndex] = translatedSubtitle
                 lastSentenceBySubtitleIndex[lineSplit.subtitleIndex] = sentence
@@ -177,12 +192,21 @@ class SplitTranslationsProcessor: Processor {
         var translatedSubtitles: [Subtitle] = []
         for subtitleIndex in translatedSubtitlesByIndex.keys.sorted() {
             guard var subtitle = translatedSubtitlesByIndex[subtitleIndex] else { continue }
+            var wasRebalanced = false
             if subtitle.lines.count > 2 {
                 let targetLineCount = originalSubtitles[subtitleIndex].lines.count
                 let rebalanced = Self.rebalanceLines(subtitle.lines,
                                                      targetLineCount: targetLineCount,
-                                                     targetLanguageHandler: targetLanguageHandler)
+                                                     targetLanguageHandler: targetLanguageHandler,
+                                                     preserveFormattingTags: preserveFormattingTags)
                 subtitle = subtitle.copyByReplacing(lines: rebalanced)
+                wasRebalanced = true
+            }
+            if preserveFormattingTags {
+                let wrappedLines = Self.applyOuterTags(to: subtitle.lines,
+                                                       lineOuterTags: outerTagsBySubtitleAndLine[subtitleIndex],
+                                                       wasRebalanced: wasRebalanced)
+                subtitle = subtitle.copyByReplacing(lines: wrappedLines)
             }
             if subtitle.lines.count > 2, let sentence = lastSentenceBySubtitleIndex[subtitleIndex] {
                 await addIssue(.init(sentence: sentence, reason: .moreThan2Lines))
@@ -208,7 +232,8 @@ class SplitTranslationsProcessor: Processor {
 
     private static func rebalanceLines(_ lines: [String],
                                        targetLineCount: Int,
-                                       targetLanguageHandler: any TargetLanguageHandler) -> [String] {
+                                       targetLanguageHandler: any TargetLanguageHandler,
+                                       preserveFormattingTags: Bool = false) -> [String] {
         guard !lines.isEmpty else { return lines }
 
         var joined = lines[0]
@@ -228,7 +253,9 @@ class SplitTranslationsProcessor: Processor {
 
         var resultLines: [String] = []
         for segment in segments {
-            resultLines.append(contentsOf: wrapSegment(segment, targetLanguageHandler: targetLanguageHandler))
+            resultLines.append(contentsOf: wrapSegment(segment,
+                                                       targetLanguageHandler: targetLanguageHandler,
+                                                       preserveFormattingTags: preserveFormattingTags))
         }
 
         // If we still exceed the source subtitle's line count, merge adjacent lines
@@ -242,8 +269,11 @@ class SplitTranslationsProcessor: Processor {
                 let candidate = targetLanguageHandler.append(senctenceWithText: resultLines[index + 1],
                                                              to: resultLines[index])
                     .trimmingCharacters(in: .whitespaces)
-                if candidate.count <= targetLanguageHandler.maxLineLength && candidate.count < bestLength {
-                    bestLength = candidate.count
+                let candidateLength = preserveFormattingTags
+                    ? FormattingTagHelper.visibleCount(of: candidate)
+                    : candidate.count
+                if candidateLength <= targetLanguageHandler.maxLineLength && candidateLength < bestLength {
+                    bestLength = candidateLength
                     bestMergeIndex = index
                     bestMergedText = candidate
                 }
@@ -255,19 +285,27 @@ class SplitTranslationsProcessor: Processor {
             resultLines.replaceSubrange(mergeIndex...(mergeIndex + 1), with: [mergedText])
         }
 
+        if preserveFormattingTags {
+            resultLines = FormattingTagHelper.balanceTagsAcrossFragments(resultLines)
+        }
+
         return resultLines
     }
 
     private static func wrapSegment(_ segment: String,
-                                    targetLanguageHandler: any TargetLanguageHandler) -> [String] {
+                                    targetLanguageHandler: any TargetLanguageHandler,
+                                    preserveFormattingTags: Bool = false) -> [String] {
         let maxLength = targetLanguageHandler.maxLineLength
-        guard segment.count > maxLength, maxLength > 0 else {
+        let segmentLength = preserveFormattingTags
+            ? FormattingTagHelper.visibleCount(of: segment)
+            : segment.count
+        guard segmentLength > maxLength, maxLength > 0 else {
             return [segment]
         }
 
-        let lineCount = max(2, Int(ceil(Double(segment.count) / Double(maxLength))))
-        let baseLength = segment.count / lineCount
-        var remainder = segment.count % lineCount
+        let lineCount = max(2, Int(ceil(Double(segmentLength) / Double(maxLength))))
+        let baseLength = segmentLength / lineCount
+        var remainder = segmentLength % lineCount
         var cumulative = 0
         var dummySplits: [LineSplitInfo] = []
 
@@ -284,8 +322,35 @@ class SplitTranslationsProcessor: Processor {
                                              proposedSplitPosition: cumulative))
         }
 
-        let optimizedSplits = targetLanguageHandler.optimizeSplits(for: segment, splits: dummySplits)
+        let optimizedSplits = targetLanguageHandler.optimizeSplits(for: segment,
+                                                                   splits: dummySplits,
+                                                                   preserveFormattingTags: preserveFormattingTags)
         var fragments: [String] = []
+        if preserveFormattingTags {
+            let mapper = TaggedTextMapper(taggedText: segment)
+            let plainText = mapper.plainText
+            var plainLowerBound = plainText.startIndex
+            for split in optimizedSplits.dropLast() {
+                guard let plainUpperBound = plainText.index(plainLowerBound,
+                                                            offsetBy: split.proposedSplitPosition,
+                                                            limitedBy: plainText.endIndex) else {
+                    break
+                }
+                let taggedRange = mapper.taggedRange(forPlainRange: plainLowerBound..<plainUpperBound)
+                let fragment = String(segment[taggedRange]).trimmingCharacters(in: .whitespaces)
+                if !fragment.isEmpty {
+                    fragments.append(fragment)
+                }
+                plainLowerBound = plainUpperBound
+            }
+            let trailingRange = mapper.taggedRange(forPlainRange: plainLowerBound..<plainText.endIndex)
+            let trailing = String(segment[trailingRange]).trimmingCharacters(in: .whitespaces)
+            if !trailing.isEmpty {
+                fragments.append(trailing)
+            }
+            return fragments.isEmpty ? [segment] : fragments
+        }
+
         var lowerBound = segment.startIndex
         for split in optimizedSplits.dropLast() {
             guard let upperBound = segment.index(lowerBound,
@@ -304,6 +369,40 @@ class SplitTranslationsProcessor: Processor {
             fragments.append(trailing)
         }
         return fragments.isEmpty ? [segment] : fragments
+    }
+
+    private static func applyOuterTags(to lines: [String],
+                                       lineOuterTags: [Int: [[String]]]?,
+                                       wasRebalanced: Bool) -> [String] {
+        guard let lineOuterTags, !lineOuterTags.isEmpty else { return lines }
+        if wasRebalanced {
+            let allTags = lineOuterTags.values.flatMap { $0 }
+            guard let sharedTags = sharedNonEmptyOuterTags(from: allTags) else { return lines }
+            return lines.map { wrapIfNeeded($0, withOuterTags: sharedTags) }
+        } else {
+            return lines.enumerated().map { index, line in
+                guard let candidates = lineOuterTags[index],
+                      let sharedTags = sharedNonEmptyOuterTags(from: candidates) else {
+                    return line
+                }
+                return wrapIfNeeded(line, withOuterTags: sharedTags)
+            }
+        }
+    }
+
+    private static func sharedNonEmptyOuterTags(from candidates: [[String]]) -> [String]? {
+        guard let first = candidates.first, !first.isEmpty else { return nil }
+        return candidates.allSatisfy { $0 == first } ? first : nil
+    }
+
+    private static func wrapIfNeeded(_ line: String, withOuterTags tags: [String]) -> String {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return line }
+        let existingOuterTags = FormattingTagHelper.extractOuterLineTags(from: trimmed).tags
+        if existingOuterTags == tags {
+            return line
+        }
+        return FormattingTagHelper.wrap(line, withOuterTags: tags)
     }
     
     // MARK: - Publishers

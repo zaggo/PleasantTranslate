@@ -51,39 +51,42 @@ extension TargetLanguageHandler {
 
 extension TargetLanguageHandler {
     func optimizeSplits(for text: String, splits: [LineSplitInfo]) -> [LineSplitInfo] {
-        tokenizer.string = text
+        optimizeSplits(for: text, splits: splits, preserveFormattingTags: false)
+    }
+
+    func optimizeSplits(for text: String,
+                        splits: [LineSplitInfo],
+                        preserveFormattingTags: Bool) -> [LineSplitInfo] {
+        let workingText = preserveFormattingTags ? TaggedTextMapper(taggedText: text).plainText : text
+        tokenizer.string = workingText
         
         var optimizedSplits: [LineSplitInfo] = []
         
-        var lowerBound = text.startIndex
-//        var lastSplitPosition = 0
+        var lowerBound = workingText.startIndex
         for split in splits.dropLast() {
-            let wordRanges = tokenizer.tokens(for: lowerBound..<text.endIndex)
-            //let targetLength = split.proposedSplitPosition - lastSplitPosition
+            let wordRanges = tokenizer.tokens(for: lowerBound..<workingText.endIndex)
             for (index, wordRange) in wordRanges.enumerated() {
                 
                 let proposedUpperBound = wordRange.upperBound
-                //let debugfragment = String(text[lowerBound..<proposedUpperBound])
-                let distance = text.distance(from: text.startIndex, to: proposedUpperBound)
+                let distance = workingText.distance(from: workingText.startIndex, to: proposedUpperBound)
                 if distance >= split.proposedSplitPosition {
                     var upperBound = proposedUpperBound
                     
-                    if let refinedUpperBound = searchTriggerdSplit(in: text, lowerBound: lowerBound, around: proposedUpperBound) {
+                    if let refinedUpperBound = searchTriggerdSplit(in: workingText, lowerBound: lowerBound, around: proposedUpperBound) {
                         upperBound = refinedUpperBound
-                    } else if let refinedUpperBound = searchWordSplit(in: text, lowerBound: lowerBound, tokens: wordRanges, around: index) {
+                    } else if let refinedUpperBound = searchWordSplit(in: workingText, lowerBound: lowerBound, tokens: wordRanges, around: index) {
                         upperBound = refinedUpperBound
                     }
                     
-                    let optimized = split.copyWithProposedSplit(at: text.distance(from: lowerBound, to: upperBound))
+                    let optimized = split.copyWithProposedSplit(at: workingText.distance(from: lowerBound, to: upperBound))
                     optimizedSplits.append(optimized)
                     lowerBound = upperBound
                     break
                 }
             }
- //           lastSplitPosition = split.proposedSplitPosition
         }
         
-        if let optimized = splits.last?.copyWithProposedSplit(at: text.distance(from: lowerBound, to: text.endIndex)) {
+        if let optimized = splits.last?.copyWithProposedSplit(at: workingText.distance(from: lowerBound, to: workingText.endIndex)) {
             optimizedSplits.append(optimized)
         }
         return optimizedSplits
