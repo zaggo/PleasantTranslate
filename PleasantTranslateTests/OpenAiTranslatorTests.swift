@@ -86,6 +86,45 @@ final class OpenAiTranslatorTests: XCTestCase {
         return try JSONSerialization.data(withJSONObject: payload)
     }
 
+    private func makeOpenAIStreamData(content: String, promptTokens: Int? = nil, completionTokens: Int? = nil) throws -> Data {
+        try makeOpenAIStreamData(chunks: [content], promptTokens: promptTokens, completionTokens: completionTokens)
+    }
+
+    private func makeOpenAIStreamData(chunks: [String], promptTokens: Int? = nil, completionTokens: Int? = nil) throws -> Data {
+        var lines: [String] = []
+        for (idx, chunk) in chunks.enumerated() {
+            let isLastContent = idx == chunks.count - 1
+            let payload: [String: Any] = [
+                "choices": [
+                    [
+                        "index": 0,
+                        "delta": [
+                            "content": chunk
+                        ],
+                        "finish_reason": isLastContent ? "stop" : NSNull()
+                    ]
+                ]
+            ]
+            let jsonData = try JSONSerialization.data(withJSONObject: payload)
+            let jsonString = String(decoding: jsonData, as: UTF8.self)
+            lines.append("data: \(jsonString)\n\n")
+        }
+        if let promptTokens, let completionTokens {
+            let usagePayload: [String: Any] = [
+                "choices": [],
+                "usage": [
+                    "prompt_tokens": promptTokens,
+                    "completion_tokens": completionTokens
+                ]
+            ]
+            let usageData = try JSONSerialization.data(withJSONObject: usagePayload)
+            let usageString = String(decoding: usageData, as: UTF8.self)
+            lines.append("data: \(usageString)\n\n")
+        }
+        lines.append("data: [DONE]\n\n")
+        return Data(lines.joined().utf8)
+    }
+
     private func requestBodyData(from request: URLRequest) -> Data? {
         if let body = request.httpBody {
             return body
@@ -162,7 +201,7 @@ final class OpenAiTranslatorTests: XCTestCase {
             {"translations":[{"index":3,"text":"Danke."},{"index":0,"text":"Mama, es ist das falsche Paket."}]}
             """
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            return (response, try self.makeOpenAIResponseData(content: content))
+            return (response, try self.makeOpenAIStreamData(content: content))
         }
 
         let (translated, charCount) = try await translator.translate(sentences: sentences)
@@ -220,7 +259,7 @@ final class OpenAiTranslatorTests: XCTestCase {
             }
 
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            return (response, try self.makeOpenAIResponseData(content: content))
+            return (response, try self.makeOpenAIStreamData(content: content))
         }
 
         let (translated, _) = try await translator.translate(sentences: sentences)
@@ -252,7 +291,7 @@ final class OpenAiTranslatorTests: XCTestCase {
             // Missing index 1
             let content = #"{"translations":[{"index":0,"text":"Frohe Weihnachten, Mama."}]}"#
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            return (response, try self.makeOpenAIResponseData(content: content))
+            return (response, try self.makeOpenAIStreamData(content: content))
         }
 
         do {
@@ -357,7 +396,7 @@ final class OpenAiTranslatorTests: XCTestCase {
                 ? #"{"translations":[{"index":0,"text":"Hallo."},{"index":1,"text":"Welt."}]}"#
                 : #"{"translations":[{"index":2,"text":"Foo."},{"index":3,"text":"Bar."}]}"#
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            return (response, try self.makeOpenAIResponseData(content: content, promptTokens: 500, completionTokens: 100))
+            return (response, try self.makeOpenAIStreamData(content: content, promptTokens: 500, completionTokens: 100))
         }
 
         _ = try await translator.translate(sentences: sentences)
@@ -412,7 +451,7 @@ final class OpenAiTranslatorTests: XCTestCase {
 
             let content = #"{"translations":[{"index":0,"text":"Hallo, Mama."}]}"#
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            return (response, try self.makeOpenAIResponseData(content: content))
+            return (response, try self.makeOpenAIStreamData(content: content))
         }
 
         let batch = [TranslationRequest(index: 0, sentence: sentences[0], originalCharacterCount: sentences[0].text.count)]
@@ -445,7 +484,7 @@ final class OpenAiTranslatorTests: XCTestCase {
 
             let content = #"{"translations":[{"index":0,"text":"Hallo, Mama."}]}"#
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            return (response, try self.makeOpenAIResponseData(content: content))
+            return (response, try self.makeOpenAIStreamData(content: content))
         }
 
         let batch = [TranslationRequest(index: 0, sentence: sentences[0], originalCharacterCount: sentences[0].text.count)]
@@ -552,7 +591,7 @@ final class OpenAiTranslatorTests: XCTestCase {
             capturedTimeout = request.timeoutInterval
             let content = #"{"translations":[{"index":0,"text":"Hallo."}]}"#
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            return (response, try self.makeOpenAIResponseData(content: content))
+            return (response, try self.makeOpenAIStreamData(content: content))
         }
 
         let translator = try OpenAiTranslator(
@@ -581,13 +620,122 @@ final class OpenAiTranslatorTests: XCTestCase {
         )
 
         MockURLProtocol.requestHandler = { request in
-            progress.completedUnitCount += 2
             let content = #"{"translations":[{"index":0,"text":"Eins."},{"index":1,"text":"Zwei."}]}"#
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            return (response, try self.makeOpenAIResponseData(content: content))
+            return (response, try self.makeOpenAIStreamData(content: content))
         }
 
         _ = try await translator.translate(sentences: sentences)
         XCTAssertEqual(progress.completedUnitCount, Int64(sentences.count))
+    }
+
+    func testTranslateStreamsProgressIncrementallyAndTracksUsage() async throws {
+        let sentences = makeSentences([
+            "Hello {world}.",
+            "Check \"index\": 99 inside text.",
+            "Goodbye."
+        ])
+        let progress = Progress(totalUnitCount: Int64(sentences.count))
+        var observedCounts: [Int64] = []
+        let observation = progress.observe(\.completedUnitCount, options: [.new]) { _, change in
+            if let value = change.newValue {
+                observedCounts.append(value)
+            }
+        }
+        defer { observation.invalidate() }
+
+        let translator = try OpenAiTranslator(
+            apiKey: "test-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: progress,
+            model: "gpt-4o-mini",
+            urlSession: mockSession
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            let bodyData = try XCTUnwrap(self.requestBodyData(from: request))
+            let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
+            XCTAssertEqual(json["stream"] as? Bool, true)
+            let streamOptions = try XCTUnwrap(json["stream_options"] as? [String: Any])
+            XCTAssertEqual(streamOptions["include_usage"] as? Bool, true)
+
+            let chunks = [
+                #"{"translations":[{"index":0,"text":"Hallo {Welt}."}"#,
+                #",{"index":1,"text":"Prüfe \"index\": 99 im Text."}"#,
+                #",{"index":2,"text":"Tschüss."}]}"#
+            ]
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, try self.makeOpenAIStreamData(chunks: chunks, promptTokens: 250, completionTokens: 80))
+        }
+
+        let (translated, _) = try await translator.translate(sentences: sentences)
+        XCTAssertEqual(translated.map(\.text), [
+            "Hallo {Welt}.",
+            "Prüfe \"index\": 99 im Text.",
+            "Tschüss."
+        ])
+        XCTAssertEqual(progress.completedUnitCount, 3)
+        XCTAssertTrue(observedCounts.contains(1))
+        XCTAssertTrue(observedCounts.contains(2))
+        XCTAssertTrue(observedCounts.contains(3))
+        XCTAssertFalse(observedCounts.contains(where: { $0 > 3 }))
+        XCTAssertEqual(translator.lastTranslationUsage?.promptTokens, 250)
+        XCTAssertEqual(translator.lastTranslationUsage?.completionTokens, 80)
+    }
+
+    func testTranslateStreamingThrowsInvalidHTTPStatusOnFailure() async throws {
+        let sentences = makeSentences(["Thank you."])
+        let progress = Progress(totalUnitCount: Int64(sentences.count))
+        let translator = try OpenAiTranslator(
+            apiKey: "test-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: progress,
+            urlSession: mockSession
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 429, httpVersion: nil, headerFields: nil)!
+            let errorData = Data(#"{"error":{"message":"Rate limit reached"}}"#.utf8)
+            return (response, errorData)
+        }
+
+        do {
+            _ = try await translator.translate(sentences: sentences)
+            XCTFail("Expected TranslatorError.invalidHTTPStatus(429)")
+        } catch TranslatorError.invalidHTTPStatus(let status, let message) {
+            XCTAssertEqual(status, 429)
+            XCTAssertEqual(message, "Rate limit reached")
+        }
+    }
+
+    func testTranslateStreamingRespectsCancellation() async throws {
+        let sentences = makeSentences(["One.", "Two."])
+        let progress = Progress(totalUnitCount: Int64(sentences.count))
+        let translator = try OpenAiTranslator(
+            apiKey: "test-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: progress,
+            urlSession: mockSession
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            progress.cancel()
+            let content = #"{"translations":[{"index":0,"text":"Eins."},{"index":1,"text":"Zwei."}]}"#
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, try self.makeOpenAIStreamData(content: content))
+        }
+
+        do {
+            _ = try await translator.translate(sentences: sentences)
+            XCTFail("Expected TranslatorError.translationCancelled")
+        } catch TranslatorError.translationCancelled {
+            // Expected
+        }
     }
 }

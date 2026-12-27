@@ -314,10 +314,12 @@ class OpenAiTranslator: Translator {
                 .init(role: "system", content: systemPrompt),
                 .init(role: "user", content: inputJsonString)
             ],
-            response_format: .translationBatchSchema
+            response_format: .translationBatchSchema,
+            stream: true,
+            stream_options: StreamOptions(include_usage: true)
         )
 
-        let translatedContent = try await sendChatCompletion(requestBody)
+        let translatedContent = try await sendStreamingChatCompletion(requestBody, expectedItemCount: batch.count)
 
         let payloadData = Data(translatedContent.utf8)
         let payload: TranslationPayload
@@ -358,14 +360,25 @@ class OpenAiTranslator: Translator {
         return result
     }
 
-    private func sendChatCompletion<Request: Encodable>(_ requestBody: Request) async throws -> String {
+    private func makeChatCompletionRequest<Request: Encodable>(_ requestBody: Request) throws -> URLRequest {
         var urlRequest = URLRequest(url: apiUrl)
         urlRequest.httpMethod = "POST"
         urlRequest.timeoutInterval = 600
         urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         urlRequest.httpBody = try jsonEncoder.encode(requestBody)
+        return urlRequest
+    }
 
+    private func decodeHTTPError(statusCode: Int, data: Data) -> TranslatorError {
+        let errorBody = String(data: data, encoding: .utf8) ?? "<non-utf8 body>"
+        logger.error("OpenAI HTTP \(statusCode): \(errorBody)")
+        let apiMessage = (try? jsonDecoder.decode(OpenAIErrorResponse.self, from: data))?.error.message
+        return TranslatorError.invalidHTTPStatus(statusCode, message: apiMessage)
+    }
+
+    private func sendChatCompletion<Request: Encodable>(_ requestBody: Request) async throws -> String {
+        let urlRequest = try makeChatCompletionRequest(requestBody)
         let (data, response) = try await urlSession.data(for: urlRequest)
 
         guard let response = response as? HTTPURLResponse else {
@@ -390,11 +403,77 @@ class OpenAiTranslator: Translator {
             }
             return content
         default:
-            let errorBody = String(data: data, encoding: .utf8) ?? "<non-utf8 body>"
-            logger.error("OpenAI HTTP \(response.statusCode): \(errorBody)")
-            let apiMessage = (try? jsonDecoder.decode(OpenAIErrorResponse.self, from: data))?.error.message
-            throw TranslatorError.invalidHTTPStatus(response.statusCode, message: apiMessage)
+            throw decodeHTTPError(statusCode: response.statusCode, data: data)
         }
+    }
+
+    private func sendStreamingChatCompletion(_ requestBody: OpenAIRequest, expectedItemCount: Int) async throws -> String {
+        let urlRequest = try makeChatCompletionRequest(requestBody)
+        let (bytes, response) = try await urlSession.bytes(for: urlRequest)
+
+        guard let response = response as? HTTPURLResponse else {
+            throw TranslatorError.invalidHTTPResponse
+        }
+
+        guard (200 ..< 300).contains(response.statusCode) else {
+            var errorData = Data()
+            for try await byte in bytes {
+                errorData.append(byte)
+            }
+            throw decodeHTTPError(statusCode: response.statusCode, data: errorData)
+        }
+
+        var accumulatedContent = ""
+        var progressCounter = StreamedTranslationProgressCounter()
+        var reportedItems = 0
+        var lastFinishReason: String?
+
+        for try await line in bytes.lines {
+            if progress.isCancelled {
+                throw TranslatorError.translationCancelled
+            }
+            guard line.hasPrefix("data:") else { continue }
+            let payloadString = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+            if payloadString.isEmpty { continue }
+            if payloadString == "[DONE]" { break }
+
+            let chunk = try jsonDecoder.decode(OpenAIStreamChunk.self, from: Data(payloadString.utf8))
+            if let usage = chunk.usage {
+                totalPromptTokens += usage.prompt_tokens
+                totalCompletionTokens += usage.completion_tokens
+            }
+
+            if let choice = chunk.choices?.first {
+                if let finishReason = choice.finish_reason {
+                    lastFinishReason = finishReason
+                }
+                if let refusal = choice.delta?.refusal, !refusal.isEmpty {
+                    throw TranslatorError.translationIssue(refusal)
+                }
+                if let deltaContent = choice.delta?.content, !deltaContent.isEmpty {
+                    accumulatedContent.append(deltaContent)
+                    let newlyCompleted = progressCounter.consume(deltaContent)
+                    if newlyCompleted > 0, reportedItems < expectedItemCount {
+                        let allowedDelta = min(newlyCompleted, expectedItemCount - reportedItems)
+                        reportedItems += allowedDelta
+                        progress.completedUnitCount += Int64(allowedDelta)
+                    }
+                }
+            }
+        }
+
+        if progress.isCancelled {
+            throw TranslatorError.translationCancelled
+        }
+
+        if accumulatedContent.isEmpty {
+            if let lastFinishReason, lastFinishReason != "stop" {
+                throw TranslatorError.translationIssue(lastFinishReason)
+            }
+            throw TranslatorError.noTranslation
+        }
+
+        return accumulatedContent
     }
 
     // MARK: - iVars
@@ -433,6 +512,67 @@ class OpenAiTranslator: Translator {
         let model: String
         let messages: [RequestMessage]
         let response_format: ResponseFormat
+        let stream: Bool
+        let stream_options: StreamOptions?
+    }
+
+    private struct StreamOptions: Encodable {
+        let include_usage: Bool
+    }
+
+    private struct OpenAIStreamChunk: Decodable {
+        let choices: [StreamChoice]?
+        let usage: Usage?
+    }
+
+    private struct StreamChoice: Decodable {
+        let delta: StreamDelta?
+        let finish_reason: String?
+    }
+
+    private struct StreamDelta: Decodable {
+        let content: String?
+        let refusal: String?
+    }
+
+    /// Counts completed JSON item objects inside the root `translations` array as deltas arrive.
+    private struct StreamedTranslationProgressCounter {
+        private var braceDepth = 0
+        private var inString = false
+        private var escaped = false
+
+        mutating func consume(_ chunk: String) -> Int {
+            var completedItems = 0
+            for scalar in chunk.unicodeScalars {
+                if inString {
+                    if escaped {
+                        escaped = false
+                    } else if scalar == "\\" {
+                        escaped = true
+                    } else if scalar == "\"" {
+                        inString = false
+                    }
+                    continue
+                }
+
+                switch scalar {
+                case "\"":
+                    inString = true
+                case "{":
+                    braceDepth += 1
+                case "}":
+                    if braceDepth == 2 {
+                        completedItems += 1
+                    }
+                    if braceDepth > 0 {
+                        braceDepth -= 1
+                    }
+                default:
+                    break
+                }
+            }
+            return completedItems
+        }
     }
 
     private struct OpenAIPlainRequest: Encodable {
