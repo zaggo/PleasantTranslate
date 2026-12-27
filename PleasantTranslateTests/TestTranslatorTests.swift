@@ -257,12 +257,21 @@ final class TestTranslatorTests: XCTestCase {
 
     func testTranslationProcessorRejectsUnsupportedFallbackLanguage() async {
         let previousOverride = TestTranslator.supportedSourceLanguagesOverride
-        defer { TestTranslator.supportedSourceLanguagesOverride = previousOverride }
         TestTranslator.supportedSourceLanguagesOverride = ["en", "de"]
 
         let document = PleasantTranslateDocument()
         document.translationService = TestTranslator.self
         document.sourceLanguage = GenericSourceLanguageHandler(language: .spanish)
+
+        let translatorId = TestTranslator.identifier
+        let modelId = TestTranslator.modelIdentifierForSupportCache
+        let sourceCode = document.sourceLanguage.twoLetterCode
+        let targetCode = document.targetLanguage.twoLetterCode
+        LanguagePairSupportStore.shared.clear(translator: translatorId, model: modelId, source: sourceCode, target: targetCode)
+        defer {
+            TestTranslator.supportedSourceLanguagesOverride = previousOverride
+            LanguagePairSupportStore.shared.clear(translator: translatorId, model: modelId, source: sourceCode, target: targetCode)
+        }
 
         let processor = TranslationProcessor(inputProvider: nil, document: document)
         let sentences = makeSentences(count: 1)
@@ -283,22 +292,33 @@ final class TestTranslatorTests: XCTestCase {
             let description = translatorError.errorDescription ?? ""
             XCTAssertTrue(description.contains("Spanish"))
             XCTAssertTrue(description.contains(TestTranslator.displayName))
+            XCTAssertEqual(
+                LanguagePairSupportStore.shared.status(translator: translatorId, model: modelId, source: sourceCode, target: targetCode),
+                .unsupported
+            )
         }
     }
 
     func testTranslationProcessorResolvesBaseSubtagForFallbackLanguage() async {
         let previousOverride = TestTranslator.supportedSourceLanguagesOverride
         let previousLastSourceLanguage = TestTranslator.lastInitializedSourceLanguage
-        defer {
-            TestTranslator.supportedSourceLanguagesOverride = previousOverride
-            TestTranslator.lastInitializedSourceLanguage = previousLastSourceLanguage
-        }
         TestTranslator.supportedSourceLanguagesOverride = ["en", "zh"]
         TestTranslator.lastInitializedSourceLanguage = nil
 
         let document = PleasantTranslateDocument()
         document.translationService = TestTranslator.self
         document.sourceLanguage = GenericSourceLanguageHandler(language: .simplifiedChinese)
+
+        let translatorId = TestTranslator.identifier
+        let modelId = TestTranslator.modelIdentifierForSupportCache
+        let sourceCode = document.sourceLanguage.twoLetterCode
+        let targetCode = document.targetLanguage.twoLetterCode
+        LanguagePairSupportStore.shared.clear(translator: translatorId, model: modelId, source: sourceCode, target: targetCode)
+        defer {
+            TestTranslator.supportedSourceLanguagesOverride = previousOverride
+            TestTranslator.lastInitializedSourceLanguage = previousLastSourceLanguage
+            LanguagePairSupportStore.shared.clear(translator: translatorId, model: modelId, source: sourceCode, target: targetCode)
+        }
 
         let processor = TranslationProcessor(inputProvider: nil, document: document)
         let sentences = makeSentences(count: 1)
@@ -308,6 +328,10 @@ final class TestTranslatorTests: XCTestCase {
         switch result {
         case .success:
             XCTAssertEqual(TestTranslator.lastInitializedSourceLanguage, "zh")
+            XCTAssertEqual(
+                LanguagePairSupportStore.shared.status(translator: translatorId, model: modelId, source: sourceCode, target: targetCode),
+                .supported
+            )
         case .failure(let error):
             XCTFail("Expected TranslationProcessor.process to succeed, got \(error)")
         }
