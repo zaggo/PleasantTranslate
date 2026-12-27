@@ -40,6 +40,7 @@
 		E2ADE06929671EFA00851A01 /* PrewashProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE06829671EFA00851A01 /* PrewashProcessor.swift */; };
 		E2ADE06C2967795E00851A01 /* PrewashLineContinuationPattern.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE06B2967795E00851A01 /* PrewashLineContinuationPattern.swift */; };
 		E2ADE06E296783E300851A01 /* SourceLanguageHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE06D296783E300851A01 /* SourceLanguageHandlerTests.swift */; };
+		A200001C2F00000100000001 /* TargetLanguageHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200001B2F00000100000001 /* TargetLanguageHandlerTests.swift */; };
 		E2ADE070296789A600851A01 /* PrewashChangesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE06F296789A600851A01 /* PrewashChangesView.swift */; };
 		E2ADE072296789F000851A01 /* PrewashProcessor+SampleData.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE071296789F000851A01 /* PrewashProcessor+SampleData.swift */; };
 		E2ADE07429678A5800851A01 /* PrewashSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE07329678A5800851A01 /* PrewashSettingsView.swift */; };
@@ -66,6 +67,20 @@
 		E2ADE0AA29699D1200851A01 /* StringUtilitiesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE0A929699D1200851A01 /* StringUtilitiesTests.swift */; };
 		E2ADE0AC2969ACAA00851A01 /* GermanTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE0AB2969ACAA00851A01 /* GermanTargetLanguageHandler.swift */; };
 		E2ADE0AE2969B48700851A01 /* EnglishTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE0AD2969B48700851A01 /* EnglishTargetLanguageHandler.swift */; };
+		A20000022F00000100000001 /* ChineseTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000012F00000100000001 /* ChineseTargetLanguageHandler.swift */; };
+		A20000042F00000100000001 /* CzechTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000032F00000100000001 /* CzechTargetLanguageHandler.swift */; };
+		A20000062F00000100000001 /* DanishTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000052F00000100000001 /* DanishTargetLanguageHandler.swift */; };
+		A200001E2F00000100000001 /* DutchTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200001D2F00000100000001 /* DutchTargetLanguageHandler.swift */; };
+		A20000082F00000100000001 /* FinnishTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000072F00000100000001 /* FinnishTargetLanguageHandler.swift */; };
+		A200000A2F00000100000001 /* FrenchTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000092F00000100000001 /* FrenchTargetLanguageHandler.swift */; };
+		A200000C2F00000100000001 /* HungarianTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000B2F00000100000001 /* HungarianTargetLanguageHandler.swift */; };
+		A200000E2F00000100000001 /* ItalianTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000D2F00000100000001 /* ItalianTargetLanguageHandler.swift */; };
+		A20000102F00000100000001 /* NorwegianTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000F2F00000100000001 /* NorwegianTargetLanguageHandler.swift */; };
+		A20000122F00000100000001 /* PolishTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000112F00000100000001 /* PolishTargetLanguageHandler.swift */; };
+		A20000142F00000100000001 /* PortugueseTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000132F00000100000001 /* PortugueseTargetLanguageHandler.swift */; };
+		A20000162F00000100000001 /* SlovakTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000152F00000100000001 /* SlovakTargetLanguageHandler.swift */; };
+		A20000182F00000100000001 /* SpanishTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000172F00000100000001 /* SpanishTargetLanguageHandler.swift */; };
+		A200001A2F00000100000001 /* SwedishTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000192F00000100000001 /* SwedishTargetLanguageHandler.swift */; };
 		E2ADE0B0296A0E5100851A01 /* ExportProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE0AF296A0E5100851A01 /* ExportProcessor.swift */; };
 		E2ADE0B2296A11FE00851A01 /* ExportSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE0B1296A11FE00851A01 /* ExportSettingsView.swift */; };
 		E2ADE0B6296A142200851A01 /* ExportProcessor+SampleData.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE0B5296A142200851A01 /* ExportProcessor+SampleData.swift */; };
@@ -182,6 +197,7 @@
 		E2ADE06829671EFA00851A01 /* PrewashProcessor.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PrewashProcessor.swift; sourceTree = "<group>"; };
 		E2ADE06B2967795E00851A01 /* PrewashLineContinuationPattern.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrewashLineContinuationPattern.swift; sourceTree = "<group>"; };
 		E2ADE06D296783E300851A01 /* SourceLanguageHandlerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceLanguageHandlerTests.swift; sourceTree = "<group>"; };
+		A200001B2F00000100000001 /* TargetLanguageHandlerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TargetLanguageHandlerTests.swift; sourceTree = "<group>"; };
 		E2ADE06F296789A600851A01 /* PrewashChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrewashChangesView.swift; sourceTree = "<group>"; };
 		E2ADE071296789F000851A01 /* PrewashProcessor+SampleData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PrewashProcessor+SampleData.swift"; sourceTree = "<group>"; };
 		E2ADE07329678A5800851A01 /* PrewashSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrewashSettingsView.swift; sourceTree = "<group>"; };
@@ -208,6 +224,20 @@
 		E2ADE0A929699D1200851A01 /* StringUtilitiesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StringUtilitiesTests.swift; sourceTree = "<group>"; };
 		E2ADE0AB2969ACAA00851A01 /* GermanTargetLanguageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GermanTargetLanguageHandler.swift; sourceTree = "<group>"; };
 		E2ADE0AD2969B48700851A01 /* EnglishTargetLanguageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnglishTargetLanguageHandler.swift; sourceTree = "<group>"; };
+		A20000012F00000100000001 /* ChineseTargetLanguageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChineseTargetLanguageHandler.swift; sourceTree = "<group>"; };
+		A20000032F00000100000001 /* CzechTargetLanguageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CzechTargetLanguageHandler.swift; sourceTree = "<group>"; };
+		A20000052F00000100000001 /* DanishTargetLanguageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DanishTargetLanguageHandler.swift; sourceTree = "<group>"; };
+		A200001D2F00000100000001 /* DutchTargetLanguageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DutchTargetLanguageHandler.swift; sourceTree = "<group>"; };
+		A20000072F00000100000001 /* FinnishTargetLanguageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinnishTargetLanguageHandler.swift; sourceTree = "<group>"; };
+		A20000092F00000100000001 /* FrenchTargetLanguageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrenchTargetLanguageHandler.swift; sourceTree = "<group>"; };
+		A200000B2F00000100000001 /* HungarianTargetLanguageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HungarianTargetLanguageHandler.swift; sourceTree = "<group>"; };
+		A200000D2F00000100000001 /* ItalianTargetLanguageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItalianTargetLanguageHandler.swift; sourceTree = "<group>"; };
+		A200000F2F00000100000001 /* NorwegianTargetLanguageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NorwegianTargetLanguageHandler.swift; sourceTree = "<group>"; };
+		A20000112F00000100000001 /* PolishTargetLanguageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolishTargetLanguageHandler.swift; sourceTree = "<group>"; };
+		A20000132F00000100000001 /* PortugueseTargetLanguageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortugueseTargetLanguageHandler.swift; sourceTree = "<group>"; };
+		A20000152F00000100000001 /* SlovakTargetLanguageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlovakTargetLanguageHandler.swift; sourceTree = "<group>"; };
+		A20000172F00000100000001 /* SpanishTargetLanguageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpanishTargetLanguageHandler.swift; sourceTree = "<group>"; };
+		A20000192F00000100000001 /* SwedishTargetLanguageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwedishTargetLanguageHandler.swift; sourceTree = "<group>"; };
 		E2ADE0AF296A0E5100851A01 /* ExportProcessor.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ExportProcessor.swift; sourceTree = "<group>"; };
 		E2ADE0B1296A11FE00851A01 /* ExportSettingsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ExportSettingsView.swift; sourceTree = "<group>"; };
 		E2ADE0B5296A142200851A01 /* ExportProcessor+SampleData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ExportProcessor+SampleData.swift"; sourceTree = "<group>"; };
@@ -424,6 +454,7 @@
 				E2ADE04C296609C900851A01 /* ParserProcessorTests.swift */,
 				E2ADE05C2966FFA600851A01 /* PurgeCCProcessorTests.swift */,
 				E2ADE06D296783E300851A01 /* SourceLanguageHandlerTests.swift */,
+				A200001B2F00000100000001 /* TargetLanguageHandlerTests.swift */,
 				E2ADE088296852D000851A01 /* ParseSentencesProcessorTests.swift */,
 				E2ADE0A929699D1200851A01 /* StringUtilitiesTests.swift */,
 				E24DE5CB29B925F200966EE4 /* SplitTranslationProcessorTests.swift */,
@@ -505,6 +536,20 @@
 				E2DF81992964756800B9483E /* JapaneseTargetLanguageHandler.swift */,
 				E2ADE0AB2969ACAA00851A01 /* GermanTargetLanguageHandler.swift */,
 				E2ADE0AD2969B48700851A01 /* EnglishTargetLanguageHandler.swift */,
+				A20000012F00000100000001 /* ChineseTargetLanguageHandler.swift */,
+				A20000032F00000100000001 /* CzechTargetLanguageHandler.swift */,
+				A20000052F00000100000001 /* DanishTargetLanguageHandler.swift */,
+				A200001D2F00000100000001 /* DutchTargetLanguageHandler.swift */,
+				A20000072F00000100000001 /* FinnishTargetLanguageHandler.swift */,
+				A20000092F00000100000001 /* FrenchTargetLanguageHandler.swift */,
+				A200000B2F00000100000001 /* HungarianTargetLanguageHandler.swift */,
+				A200000D2F00000100000001 /* ItalianTargetLanguageHandler.swift */,
+				A200000F2F00000100000001 /* NorwegianTargetLanguageHandler.swift */,
+				A20000112F00000100000001 /* PolishTargetLanguageHandler.swift */,
+				A20000132F00000100000001 /* PortugueseTargetLanguageHandler.swift */,
+				A20000152F00000100000001 /* SlovakTargetLanguageHandler.swift */,
+				A20000172F00000100000001 /* SpanishTargetLanguageHandler.swift */,
+				A20000192F00000100000001 /* SwedishTargetLanguageHandler.swift */,
 			);
 			path = TargetLanguageHandler;
 			sourceTree = "<group>";
@@ -735,6 +780,20 @@
 				E2ADE0512966553700851A01 /* DecoratedTextView.swift in Sources */,
 				E2DF81EA2965A5F500B9483E /* SafeDecoding.swift in Sources */,
 				E2ADE0AC2969ACAA00851A01 /* GermanTargetLanguageHandler.swift in Sources */,
+				A20000022F00000100000001 /* ChineseTargetLanguageHandler.swift in Sources */,
+				A20000042F00000100000001 /* CzechTargetLanguageHandler.swift in Sources */,
+				A20000062F00000100000001 /* DanishTargetLanguageHandler.swift in Sources */,
+				A200001E2F00000100000001 /* DutchTargetLanguageHandler.swift in Sources */,
+				A20000082F00000100000001 /* FinnishTargetLanguageHandler.swift in Sources */,
+				A200000A2F00000100000001 /* FrenchTargetLanguageHandler.swift in Sources */,
+				A200000C2F00000100000001 /* HungarianTargetLanguageHandler.swift in Sources */,
+				A200000E2F00000100000001 /* ItalianTargetLanguageHandler.swift in Sources */,
+				A20000102F00000100000001 /* NorwegianTargetLanguageHandler.swift in Sources */,
+				A20000122F00000100000001 /* PolishTargetLanguageHandler.swift in Sources */,
+				A20000142F00000100000001 /* PortugueseTargetLanguageHandler.swift in Sources */,
+				A20000162F00000100000001 /* SlovakTargetLanguageHandler.swift in Sources */,
+				A20000182F00000100000001 /* SpanishTargetLanguageHandler.swift in Sources */,
+				A200001A2F00000100000001 /* SwedishTargetLanguageHandler.swift in Sources */,
 				E2DF81B229648EF500B9483E /* LocalUserDefault.swift in Sources */,
 				E2ADE07929678ED000851A01 /* SentencesView.swift in Sources */,
 				E2B3FBB02972BB1A00722217 /* NextProcessorCommand.swift in Sources */,
@@ -815,6 +874,7 @@
 				E2ADE089296852D000851A01 /* ParseSentencesProcessorTests.swift in Sources */,
 				E2ADE04D296609C900851A01 /* ParserProcessorTests.swift in Sources */,
 				E2ADE06E296783E300851A01 /* SourceLanguageHandlerTests.swift in Sources */,
+				A200001C2F00000100000001 /* TargetLanguageHandlerTests.swift in Sources */,
 				E2ADE05D2966FFA600851A01 /* PurgeCCProcessorTests.swift in Sources */,
 				E2ADE04F29660CD100851A01 /* SharedTestUtilities.swift in Sources */,
 				A10000022F00000100000001 /* TestTranslatorTests.swift in Sources */,

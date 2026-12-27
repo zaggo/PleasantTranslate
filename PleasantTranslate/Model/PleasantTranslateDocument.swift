@@ -156,9 +156,11 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
     }()
 
     lazy var availableTargetLanguages: [DisplayableOption] = {
-        targetLanguageHandlers.map({ DisplayableOption(displayName: $0.displayName,
-                                                       id: $0.twoLetterCode,
-                                                       payload: $0)  })
+        targetLanguageHandlers
+            .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+            .map({ DisplayableOption(displayName: $0.displayName,
+                                       id: $0.twoLetterCode,
+                                       payload: $0)  })
     }()
 
     lazy var availableTranslators: [DisplayableOption] = {
@@ -240,9 +242,23 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
     ]
 
     private let targetLanguageHandlers: [any TargetLanguageHandler.Type] = [
-        JapaneseTargetLanguageHandler.self,
+        ChineseTargetLanguageHandler.self,
+        CzechTargetLanguageHandler.self,
+        DanishTargetLanguageHandler.self,
+        DutchTargetLanguageHandler.self,
         EnglishTargetLanguageHandler.self,
+        FinnishTargetLanguageHandler.self,
+        FrenchTargetLanguageHandler.self,
         GermanTargetLanguageHandler.self,
+        HungarianTargetLanguageHandler.self,
+        ItalianTargetLanguageHandler.self,
+        JapaneseTargetLanguageHandler.self,
+        NorwegianTargetLanguageHandler.self,
+        PolishTargetLanguageHandler.self,
+        PortugueseTargetLanguageHandler.self,
+        SlovakTargetLanguageHandler.self,
+        SpanishTargetLanguageHandler.self,
+        SwedishTargetLanguageHandler.self,
     ]
     
     enum ProcessorSelection: Equatable {
