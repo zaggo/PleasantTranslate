@@ -54,6 +54,11 @@ protocol Translator: AnyObject, Identifiable {
                               glossary: [String: String],
                               sourceLanguage: String,
                               targetLanguage: String) -> TranslationUsageSummary?
+
+    static var supportsTranslationContext: Bool { get }
+    static var supportsAutoContextDetection: Bool { get }
+    var translationContext: String? { get set }
+    func detectTranslationContext(filename: String?, sampleLines: [String]) async throws -> String
 }
 
 // MARK: Default Settings View & Usage
@@ -64,6 +69,17 @@ extension Translator {
                               glossary: [String: String],
                               sourceLanguage: String,
                               targetLanguage: String) -> TranslationUsageSummary? { nil }
+}
+
+// MARK: Default Translation Context Capabilities
+extension Translator {
+    static var supportsTranslationContext: Bool { false }
+    static var supportsAutoContextDetection: Bool { false }
+    var translationContext: String? {
+        get { nil }
+        set {}
+    }
+    func detectTranslationContext(filename: String?, sampleLines: [String]) async throws -> String { "" }
 }
 
 // MARK: Identifiable Protocol
