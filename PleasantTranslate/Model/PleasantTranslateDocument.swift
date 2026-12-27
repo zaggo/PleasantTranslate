@@ -183,20 +183,18 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
     ]
 
     private let translators: [any Translator.Type] = {
+        var list: [any Translator.Type] = [
+            GoogleTranslator.self,
+            DeeplTranslator.self,
+            OpenAiTranslator.self,
+        ]
         if #available(macOS 26.0, *) {
-            [
-                GoogleTranslator.self,
-                DeeplTranslator.self,
-                OpenAiTranslator.self,
-                FoundationModelsTranslator.self
-            ]
-        } else {
-            [
-                GoogleTranslator.self,
-                DeeplTranslator.self,
-                OpenAiTranslator.self,
-            ]
+            list.append(FoundationModelsTranslator.self)
         }
+        #if DEBUG
+        list.append(TestTranslator.self)
+        #endif
+        return list
     }()
     
     private let sourceLanguageHandlers: [any SourceLanguageHandler.Type] = [

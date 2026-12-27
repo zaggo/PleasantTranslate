@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A10000022F00000100000001 /* TestTranslatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000012F00000100000001 /* TestTranslatorTests.swift */; };
+		A10000042F00000100000001 /* TestTranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000032F00000100000001 /* TestTranslator.swift */; };
 		E224BDAD2EAD433E00D8D6DA /* FoundationModelsTranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = E224BDAC2EAD433E00D8D6DA /* FoundationModelsTranslator.swift */; };
 		E24DE5CC29B925F200966EE4 /* SplitTranslationProcessorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E24DE5CB29B925F200966EE4 /* SplitTranslationProcessorTests.swift */; };
 		E25216BD2B41FE6900C294B0 /* TimeshiftProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E25216BC2B41FE6900C294B0 /* TimeshiftProcessor.swift */; };
@@ -138,6 +140,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		A10000012F00000100000001 /* TestTranslatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestTranslatorTests.swift; sourceTree = "<group>"; };
+		A10000032F00000100000001 /* TestTranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestTranslator.swift; sourceTree = "<group>"; };
 		E224BDAC2EAD433E00D8D6DA /* FoundationModelsTranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoundationModelsTranslator.swift; sourceTree = "<group>"; };
 		E24DE5CB29B925F200966EE4 /* SplitTranslationProcessorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitTranslationProcessorTests.swift; sourceTree = "<group>"; };
 		E25216BC2B41FE6900C294B0 /* TimeshiftProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeshiftProcessor.swift; sourceTree = "<group>"; };
@@ -405,6 +409,7 @@
 				E2ADE088296852D000851A01 /* ParseSentencesProcessorTests.swift */,
 				E2ADE0A929699D1200851A01 /* StringUtilitiesTests.swift */,
 				E24DE5CB29B925F200966EE4 /* SplitTranslationProcessorTests.swift */,
+				A10000012F00000100000001 /* TestTranslatorTests.swift */,
 			);
 			path = PleasantTranslateTests;
 			sourceTree = "<group>";
@@ -488,6 +493,7 @@
 				E2DD94F52CC534520023D1EA /* OpenAiTranslator.swift */,
 				E2DF81A9296488CA00B9483E /* GoogleTranslator.swift */,
 				E224BDAC2EAD433E00D8D6DA /* FoundationModelsTranslator.swift */,
+				A10000032F00000100000001 /* TestTranslator.swift */,
 			);
 			path = Translator;
 			sourceTree = "<group>";
@@ -741,6 +747,7 @@
 				E2ADE081296846F900851A01 /* SubtitleTimecode+SampleData.swift in Sources */,
 				E2DF81E82965A31500B9483E /* ProcessorError.swift in Sources */,
 				E224BDAD2EAD433E00D8D6DA /* FoundationModelsTranslator.swift in Sources */,
+				A10000042F00000100000001 /* TestTranslator.swift in Sources */,
 				E2ADE05B2966ED8A00851A01 /* ChangedSubtitle+SampleData.swift in Sources */,
 				E25216BF2B41FEF500C294B0 /* TimeshiftSettingsView.swift in Sources */,
 				E2DF81F82965BF8800B9483E /* SourceLanguageMenu.swift in Sources */,
@@ -779,6 +786,7 @@
 				E2ADE06E296783E300851A01 /* SourceLanguageHandlerTests.swift in Sources */,
 				E2ADE05D2966FFA600851A01 /* PurgeCCProcessorTests.swift in Sources */,
 				E2ADE04F29660CD100851A01 /* SharedTestUtilities.swift in Sources */,
+				A10000022F00000100000001 /* TestTranslatorTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

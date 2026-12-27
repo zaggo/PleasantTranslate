@@ -1,0 +1,113 @@
+//
+//  TestTranslatorTests.swift
+//  PleasantTranslateTests
+//
+
+import XCTest
+@testable import PleasantTranslate
+
+final class TestTranslatorTests: XCTestCase {
+    private func makeSentences(count: Int) -> [Sentence] {
+        (0..<count).map { index in
+            let text = "Sentence number \(index)."
+            return Sentence(
+                text: text,
+                extras: [],
+                sources: [
+                    SentenceSource(subtitleIndex: index, lineIndex: 0, range: text.startIndex..<text.endIndex)
+                ]
+            )
+        }
+    }
+
+    func testPassthroughTranslation() async throws {
+        let sentences = makeSentences(count: 3)
+        let progress = Progress(totalUnitCount: Int64(sentences.count))
+        let translator = TestTranslator(latencyMs: 0, progress: progress)
+
+        let (translated, charCount) = try await translator.translate(sentences: sentences)
+
+        XCTAssertEqual(translated.map(\.text), sentences.map(\.text))
+        XCTAssertEqual(charCount, sentences.reduce(0) { $0 + $1.text.count })
+        XCTAssertEqual(progress.completedUnitCount, 3)
+        for sentence in sentences {
+            XCTAssertEqual(translator.glossary[sentence.text], sentence.text)
+        }
+    }
+
+    func testGlossaryCacheHitSkipsDelayAndCountsZeroNewCharacters() async throws {
+        let sentences = makeSentences(count: 3)
+        var glossary: [String: String] = [:]
+        for sentence in sentences {
+            glossary[sentence.text] = "Cached: \(sentence.text)"
+        }
+        let progress = Progress(totalUnitCount: Int64(sentences.count))
+        let translator = TestTranslator(latencyMs: 500, glossary: glossary, progress: progress)
+
+        let start = ContinuousClock.now
+        let (translated, charCount) = try await translator.translate(sentences: sentences)
+        let elapsed = ContinuousClock.now - start
+
+        XCTAssertEqual(translated.map(\.text), sentences.map { "Cached: \($0.text)" })
+        XCTAssertEqual(charCount, 0)
+        XCTAssertLessThan(elapsed, .milliseconds(200))
+    }
+
+    func testEmptySentencesCompletesImmediately() async throws {
+        let translator = TestTranslator(latencyMs: 500)
+
+        let start = ContinuousClock.now
+        let (translated, charCount) = try await translator.translate(sentences: [])
+        let elapsed = ContinuousClock.now - start
+
+        XCTAssertTrue(translated.isEmpty)
+        XCTAssertEqual(charCount, 0)
+        XCTAssertLessThan(elapsed, .milliseconds(200))
+    }
+
+    func testConfiguredLatencyDelaysTranslation() async throws {
+        let sentences = makeSentences(count: 12) // 2 batches at maxTranslationsPerRequest == 10
+        let progress = Progress(totalUnitCount: Int64(sentences.count))
+        let translator = TestTranslator(latencyMs: 100, progress: progress)
+
+        let start = ContinuousClock.now
+        let (translated, _) = try await translator.translate(sentences: sentences)
+        let elapsed = ContinuousClock.now - start
+
+        XCTAssertEqual(translated.count, 12)
+        XCTAssertGreaterThanOrEqual(elapsed, .milliseconds(180))
+    }
+
+    func testCancellationDuringLatency() async throws {
+        let sentences = makeSentences(count: 3)
+        let progress = Progress(totalUnitCount: Int64(sentences.count))
+        let translator = TestTranslator(latencyMs: 2000, progress: progress)
+
+        let task = Task {
+            try await translator.translate(sentences: sentences)
+        }
+
+        try await Task.sleep(for: .milliseconds(50))
+        progress.cancel()
+        task.cancel()
+
+        let start = ContinuousClock.now
+        do {
+            _ = try await task.value
+            XCTFail("Expected translation to throw on cancellation")
+        } catch is CancellationError {
+            // Expected
+        } catch TranslatorError.translationCancelled {
+            // Expected
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        let elapsed = ContinuousClock.now - start
+        XCTAssertLessThan(elapsed, .milliseconds(500))
+    }
+
+    func testMetadataAndSettingsView() {
+        XCTAssertFalse(TestTranslator.needsApiKey)
+        XCTAssertNotNil(TestTranslator.settingsView)
+    }
+}
