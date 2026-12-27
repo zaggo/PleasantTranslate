@@ -42,6 +42,9 @@ class TranslationProcessor: Processor {
         glossarySource = try container.decode(.glossarySource)
         glossaryTarget = try container.decode(.glossaryTarget)
         glossary = try container.decode(.glossary)
+        contextMode = try container.decodeIfPresent(.contextMode) ?? .off
+        customContext = try container.decodeIfPresent(.customContext) ?? ""
+        detectedContext = try container.decodeIfPresent(.detectedContext) ?? ""
     }
     
     override func initalSetup(inputProvider: Processor?, document: PleasantTranslateDocument) {
@@ -56,6 +59,9 @@ class TranslationProcessor: Processor {
         try container.encode(glossarySource, forKey: .glossarySource)
         try container.encode(glossaryTarget, forKey: .glossaryTarget)
         try container.encode(glossary, forKey: .glossary)
+        try container.encode(contextMode, forKey: .contextMode)
+        try container.encode(customContext, forKey: .customContext)
+        try container.encode(detectedContext, forKey: .detectedContext)
     }
     
     override func addBindings() {
@@ -73,6 +79,22 @@ class TranslationProcessor: Processor {
             .store(in: &bindings)
 
         document?.$targetLanguage
+            .sink(receiveValue: { [weak self] _ in
+                guard let self else { return }
+                Task { await self.resetProcessor() }
+            })
+            .store(in: &bindings)
+
+        $contextMode
+            .dropFirst()
+            .sink(receiveValue: { [weak self] _ in
+                guard let self else { return }
+                Task { await self.resetProcessor() }
+            })
+            .store(in: &bindings)
+
+        $customContext
+            .dropFirst()
             .sink(receiveValue: { [weak self] _ in
                 guard let self else { return }
                 Task { await self.resetProcessor() }
@@ -138,23 +160,7 @@ class TranslationProcessor: Processor {
         
         do {
             let progress = Progress(totalUnitCount: Int64(originalSentences.count))
-            
-            let apiKey: String
-            if document.translationService.needsApiKey {
-                guard let apiKeyRecord = ApiKeyStorage.shared.selectedApiKey(for: document.translationService.identifier),
-                      let key = apiKeyRecord.apiKey else {
-                    throw ProcessorError.noApiKey
-                }
-                apiKey = key
-            } else {
-                apiKey = ""
-            }
-
-            let translator = try document.translationService.init(apiKey: apiKey,
-                                                                  sourceLanguage: document.sourceLanguage.twoLetterCode,
-                                                                  targetLanguage: document.targetLanguage.twoLetterCode,
-                                                                  glossary: glossary,
-                                                                  progress: progress)
+            let translator = try makeTranslator(for: document, progress: progress)
 
             await MainActor.run {
                 self.originalSentences = originalSentences
@@ -175,7 +181,9 @@ class TranslationProcessor: Processor {
                 self.progress = progress
                 self.toTranslateCharacterCount = originalSentences.reduce(0, { $0 + $1.text.count })
             }
-                        
+
+            translator.translationContext = await resolveEffectiveContext(using: translator, sentences: originalSentences)
+
             let (translatedSentences, translatedCharacters) = try await translator.translate(sentences: originalSentences)
             
             let endTranslationAt = Date()
@@ -199,6 +207,109 @@ class TranslationProcessor: Processor {
         }
     }
     
+    /// Resolves the effective translation context string for the current `contextMode` and `translator`.
+    func resolveEffectiveContext(using translator: any Translator, sentences: [Sentence]) async -> String? {
+        switch contextMode {
+        case .off:
+            return nil
+        case .custom:
+            let trimmed = customContext.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        case .auto:
+            guard type(of: translator).supportsAutoContextDetection else {
+                return nil
+            }
+            let cached = detectedContext.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cached.isEmpty {
+                return cached
+            }
+            await MainActor.run {
+                self.isDetectingContext = true
+                self.contextDetectionError = nil
+            }
+            do {
+                let sampleLines = Array(sentences.prefix(15)).map { $0.text }
+                let titleHint = TranslationContextHelper.cleanedTitleHint(from: document?.currentSourceUrl)
+                let detected = try await translator.detectTranslationContext(filename: titleHint, sampleLines: sampleLines)
+                let trimmed = detected.trimmingCharacters(in: .whitespacesAndNewlines)
+                await MainActor.run {
+                    self.detectedContext = trimmed
+                    self.contextDetectionError = nil
+                    self.isDetectingContext = false
+                }
+                return trimmed.isEmpty ? nil : trimmed
+            } catch {
+                logger.warning("Auto-detecting translation context failed: \(error.localizedDescription)")
+                await MainActor.run {
+                    self.contextDetectionError = error.localizedDescription
+                    self.isDetectingContext = false
+                }
+                return nil
+            }
+        default:
+            return contextMode.promptDescription
+        }
+    }
+
+    /// Triggers on-demand context detection from the UI using available sample sentences and the source filename.
+    @MainActor
+    func detectContextNow() {
+        guard let document,
+              document.translationService.supportsAutoContextDetection,
+              !isDetectingContext else {
+            return
+        }
+
+        isDetectingContext = true
+        contextDetectionError = nil
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.isDetectingContext = false }
+
+            do {
+                let translator = try self.makeTranslator(for: document, progress: Progress())
+                let sampleLines: [String]
+                if case .success(let input) = self.inputProvider?.cachedResult?.processingResult,
+                   let sentences = input as? [Sentence] {
+                    sampleLines = Array(sentences.prefix(15)).map { $0.text }
+                } else {
+                    sampleLines = []
+                }
+                let titleHint = TranslationContextHelper.cleanedTitleHint(from: document.currentSourceUrl)
+                let detected = try await translator.detectTranslationContext(filename: titleHint, sampleLines: sampleLines)
+                self.detectedContext = detected.trimmingCharacters(in: .whitespacesAndNewlines)
+                if self.contextMode == .auto {
+                    self.resetProcessor()
+                }
+            } catch {
+                self.logger.warning("On-demand context detection failed: \(error.localizedDescription)")
+                self.contextDetectionError = error.localizedDescription
+            }
+        }
+    }
+
+    private func makeTranslator(for document: PleasantTranslateDocument, progress: Progress) throws -> any Translator {
+        let apiKey: String
+        if document.translationService.needsApiKey {
+            guard let apiKeyRecord = ApiKeyStorage.shared.selectedApiKey(for: document.translationService.identifier),
+                  let key = apiKeyRecord.apiKey else {
+                throw ProcessorError.noApiKey
+            }
+            apiKey = key
+        } else {
+            apiKey = ""
+        }
+
+        return try document.translationService.init(
+            apiKey: apiKey,
+            sourceLanguage: document.sourceLanguage.twoLetterCode,
+            targetLanguage: document.targetLanguage.twoLetterCode,
+            glossary: glossary,
+            progress: progress
+        )
+    }
+
     var estimatedUsageSummary: TranslationUsageSummary? {
         guard let document,
               case .success(let input) = inputProvider?.cachedResult?.processingResult,
@@ -222,6 +333,11 @@ class TranslationProcessor: Processor {
     @Published var processingTime: String? = nil
     @Published var usageSummary: TranslationUsageSummary? = nil
     @Published var glossary: [String: String] = [:]
+    @Published var contextMode: TranslationContextMode = .off
+    @Published var customContext: String = ""
+    @Published var detectedContext: String = ""
+    @Published var isDetectingContext: Bool = false
+    @Published var contextDetectionError: String? = nil
 
     // MARK: - iVars
     private var glossarySource: String = ""
@@ -243,5 +359,8 @@ class TranslationProcessor: Processor {
         case glossarySource
         case glossaryTarget
         case glossary
+        case contextMode
+        case customContext
+        case detectedContext
     }
 }

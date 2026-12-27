@@ -23,7 +23,53 @@
 //
 
 import XCTest
+import os
 @testable import PleasantTranslate
+
+private final class MockFailingAutoDetectTranslator: Translator {
+    static let displayName = "Mock Failing Auto-Detect"
+    static let identifier = "mockFailingAutoDetect"
+    static let needsApiKey = false
+    static let supportsTranslationContext = true
+    static let supportsAutoContextDetection = true
+
+    static var lastRecordedContext: String?
+    static var detectCallCount = 0
+
+    var glossary: [String: String]
+    let progress: Progress
+    let logger = Logger(subsystem: "test", category: "Mock")
+    let maxTranslationsPerRequest = 10
+    let executeParallelRequests = false
+    var translationContext: String? {
+        didSet { Self.lastRecordedContext = translationContext }
+    }
+
+    init(apiKey: String,
+         sourceLanguage: String,
+         targetLanguage: String,
+         glossary: [String: String],
+         progress: Progress) throws {
+        self.glossary = glossary
+        self.progress = progress
+        Self.lastRecordedContext = nil
+    }
+
+    func detectTranslationContext(filename: String?, sampleLines: [String]) async throws -> String {
+        Self.detectCallCount += 1
+        throw NSError(domain: "TestError", code: 1, userInfo: [NSLocalizedDescriptionKey: "Simulated detection failure"])
+    }
+
+    func translate(batch: TranslationBatch) async throws -> TranslationBatch {
+        batch.map { request in
+            TranslationRequest(
+                index: request.index,
+                sentence: request.sentence.translate(with: "Translated: \(request.sentence.text)"),
+                originalCharacterCount: request.originalCharacterCount
+            )
+        }
+    }
+}
 
 final class TranslationContextTests: XCTestCase {
     func testCleanedTitleHintStripsReleaseTagsAndLanguageCode() {
@@ -51,5 +97,103 @@ final class TranslationContextTests: XCTestCase {
     func testDefaultTranslatorCapabilitiesAreFalse() {
         XCTAssertFalse(GoogleTranslator.supportsTranslationContext)
         XCTAssertFalse(GoogleTranslator.supportsAutoContextDetection)
+    }
+
+    func testTranslationProcessorDecodesLegacyDataWithoutContextKeys() throws {
+        let json = """
+        {
+            "isUIExpanded": false,
+            "glossarySource": "en",
+            "glossaryTarget": "de",
+            "glossary": { "Hello": "Hallo" }
+        }
+        """
+        let data = try XCTUnwrap(json.data(using: .utf8))
+        let processor = try JSONDecoder().decode(TranslationProcessor.self, from: data)
+
+        XCTAssertEqual(processor.contextMode, .off)
+        XCTAssertEqual(processor.customContext, "")
+        XCTAssertEqual(processor.detectedContext, "")
+        XCTAssertEqual(processor.glossary, ["Hello": "Hallo"])
+    }
+
+    func testTranslationProcessorRoundTripsContextSettings() throws {
+        let document = PleasantTranslateDocument()
+        let processor = TranslationProcessor(inputProvider: nil, document: document)
+        processor.contextMode = .custom
+        processor.customContext = "Sci-fi"
+        processor.detectedContext = "Detected context"
+
+        let data = try JSONEncoder().encode(processor)
+        let decoded = try JSONDecoder().decode(TranslationProcessor.self, from: data)
+
+        XCTAssertEqual(decoded.contextMode, .custom)
+        XCTAssertEqual(decoded.customContext, "Sci-fi")
+        XCTAssertEqual(decoded.detectedContext, "Detected context")
+    }
+
+    func testResolveEffectiveContextHandlesAutoUnsupportedAndWhitespace() async throws {
+        let document = PleasantTranslateDocument()
+        let processor = TranslationProcessor(inputProvider: nil, document: document)
+        let translator = try GoogleTranslator(
+            apiKey: "test-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: Progress()
+        )
+        let sentences = [Sentence(text: "Hello there.", extras: [], sources: [])]
+
+        processor.contextMode = .off
+        let offResult = await processor.resolveEffectiveContext(using: translator, sentences: sentences)
+        XCTAssertNil(offResult)
+
+        processor.contextMode = .custom
+        processor.customContext = "   "
+        let whitespaceResult = await processor.resolveEffectiveContext(using: translator, sentences: sentences)
+        XCTAssertNil(whitespaceResult)
+
+        processor.customContext = "  Film noir  "
+        let customResult = await processor.resolveEffectiveContext(using: translator, sentences: sentences)
+        XCTAssertEqual(customResult, "Film noir")
+
+        processor.contextMode = .drama
+        let dramaResult = await processor.resolveEffectiveContext(using: translator, sentences: sentences)
+        XCTAssertEqual(dramaResult, TranslationContextMode.drama.promptDescription)
+
+        processor.contextMode = .auto
+        let autoUnsupportedResult = await processor.resolveEffectiveContext(using: translator, sentences: sentences)
+        XCTAssertNil(autoUnsupportedResult)
+    }
+
+    func testAutoDetectionFailureDoesNotAbortTranslation() async {
+        let document = PleasantTranslateDocument()
+        let originalService = document.translationService
+        defer { document.translationService = originalService }
+
+        document.translationService = MockFailingAutoDetectTranslator.self
+        MockFailingAutoDetectTranslator.detectCallCount = 0
+        MockFailingAutoDetectTranslator.lastRecordedContext = "non-nil-sentinel"
+
+        let processor = TranslationProcessor(inputProvider: nil, document: document)
+        processor.contextMode = .auto
+
+        let sentences = [Sentence(text: "Hello world.", extras: [], sources: [])]
+        let result = await processor.process(input: sentences)
+
+        switch result {
+        case .success(let output):
+            guard let (translated, originals) = output as? ([Sentence], [Sentence]) else {
+                XCTFail("Unexpected output tuple type")
+                return
+            }
+            XCTAssertEqual(originals.count, 1)
+            XCTAssertEqual(translated.first?.text, "Translated: Hello world.")
+        case .failure(let error):
+            XCTFail("Expected translation to succeed despite auto-detection failure, got error: \(error)")
+        }
+
+        XCTAssertEqual(MockFailingAutoDetectTranslator.detectCallCount, 1)
+        XCTAssertNil(MockFailingAutoDetectTranslator.lastRecordedContext)
     }
 }
