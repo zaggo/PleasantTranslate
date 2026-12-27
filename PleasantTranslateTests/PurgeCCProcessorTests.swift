@@ -113,4 +113,27 @@ final class PurgeCCProcessorTests: XCTestCase {
         }
     }
 
+    func testMultiLineCCIsRemoved() {
+        let processor = PurgeCCProcessor.sample
+        let substitutions = AvailableCCPatterns.presets
+        let disabled = Set<SubtitleId>()
+
+        let multiLineSubtitles: [Subtitle] = [
+            .sample(withLines: ["(music starts", "playing, dog barking)"]),
+            .sample(withLines: ["♪ Lyrics to a", "song being played ♪"]),
+            .sample(withLines: ["[dramatic music", "continues]"]),
+            .sample(withLines: ["(music starts", "playing)", "Hello there!"]),
+            .sample(withLines: ["(Frank", "whispering) Hello there!"])
+        ]
+
+        let (processed, changes) = processor.purge(subtitles: multiLineSubtitles,
+                                                   substitutions: substitutions,
+                                                   disabledSubtitleIds: disabled)
+
+        XCTAssertEqual(processed.count, 2)
+        XCTAssertEqual(processed[safe: 0]?.lines, ["Hello there!"])
+        XCTAssertEqual(processed[safe: 1]?.lines, ["- Hello there!"])
+        XCTAssertEqual(changes.count, 5)
+    }
+
 }

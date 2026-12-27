@@ -138,9 +138,7 @@ class PurgeCCProcessor: Processor, DisabledSubtitleIdsProvider, OptionalProcesso
         var changeHistory: [ChangedSubtitle] = []
         let processedSubtitles = subtitles
             .compactMap {
-                let processedLines = $0.lines
-                    .map { substitutions.processLine($0) } // Process the substitutions
-                    .compactMap({ $0.isEmpty ? nil : $0 }) // Remove empty lines
+                let processedLines = substitutions.processLines($0.lines)
                 
                 let processedSubtitle = Subtitle(id: $0.id, timecode: $0.timecode, lines: processedLines)
                 

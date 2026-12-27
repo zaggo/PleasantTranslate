@@ -53,30 +53,43 @@ struct CCPattern: Codable, Identifiable {
 }
 
 extension Sequence where Element == CCPattern {
-    func processLine(_ line: String) -> String {
-        var processedLine = line
+    func processLines(_ lines: [String]) -> [String] {
+        let joined = lines.joined(separator: "\n")
+        var processed = joined
         var substitutionHappened: Bool
         repeat {
             substitutionHappened = false
             for substitution in self {
-                let processed = processedLine.replacingOccurrences(of: substitution.pattern,
-                                                                 with: "",
-                                                                 options: .regularExpression,
-                                                                 range: nil)
-                if processed != processedLine {
+                let updated = processed.replacingOccurrences(of: substitution.pattern,
+                                                             with: "",
+                                                             options: .regularExpression,
+                                                             range: nil)
+                if updated != processed {
                     substitutionHappened = true
-                    processedLine = processed
+                    processed = updated
                 }
             }
-        } while(substitutionHappened)
+        } while substitutionHappened
 
-        processedLine = processedLine.trimmingCharacters(in: CharacterSet.whitespaces)
-        if line != processedLine
-            && !processedLine.isEmpty
-            && !processedLine.hasPrefix("-")
-            && line.hasSuffix(processedLine){
-            processedLine = "- \(processedLine)"
+        guard processed != joined else {
+            return lines
         }
-        return processedLine
+
+        return processed
+            .components(separatedBy: "\n")
+            .compactMap { rawLine in
+                let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+                guard !trimmed.isEmpty else { return nil }
+                if !trimmed.hasPrefix("-")
+                    && !lines.contains(trimmed)
+                    && lines.contains(where: { $0 != trimmed && $0.hasSuffix(trimmed) }) {
+                    return "- \(trimmed)"
+                }
+                return trimmed
+            }
+    }
+
+    func processLine(_ line: String) -> String {
+        processLines([line]).first ?? ""
     }
 }
