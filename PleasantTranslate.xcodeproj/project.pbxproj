@@ -42,6 +42,7 @@
 		E2ADE06E296783E300851A01 /* SourceLanguageHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE06D296783E300851A01 /* SourceLanguageHandlerTests.swift */; };
 		A200001C2F00000100000001 /* TargetLanguageHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200001B2F00000100000001 /* TargetLanguageHandlerTests.swift */; };
 		A20000202F00000100000001 /* ImportProcessorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200001F2F00000100000001 /* ImportProcessorTests.swift */; };
+		A20000242F00000100000001 /* FormattingTagHelperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000232F00000100000001 /* FormattingTagHelperTests.swift */; };
 		E2ADE070296789A600851A01 /* PrewashChangesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE06F296789A600851A01 /* PrewashChangesView.swift */; };
 		E2ADE072296789F000851A01 /* PrewashProcessor+SampleData.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE071296789F000851A01 /* PrewashProcessor+SampleData.swift */; };
 		E2ADE07429678A5800851A01 /* PrewashSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE07329678A5800851A01 /* PrewashSettingsView.swift */; };
@@ -120,6 +121,7 @@
 		E2DF819A2964756800B9483E /* TargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DF81982964756800B9483E /* TargetLanguageHandler.swift */; };
 		E2DF819B2964756800B9483E /* JapaneseTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DF81992964756800B9483E /* JapaneseTargetLanguageHandler.swift */; };
 		E2DF819D2964766100B9483E /* Subtitle.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DF819C2964766100B9483E /* Subtitle.swift */; };
+		A20000222F00000100000001 /* FormattingTagHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000212F00000100000001 /* FormattingTagHelper.swift */; };
 		E2DF819F2964771500B9483E /* SubtitleTimecode.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DF819E2964771500B9483E /* SubtitleTimecode.swift */; };
 		E2DF81A1296478A400B9483E /* Subtitle+SampleData.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DF81A0296478A400B9483E /* Subtitle+SampleData.swift */; };
 		E2DF81A32964795500B9483E /* SubtitleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DF81A22964795500B9483E /* SubtitleTests.swift */; };
@@ -200,6 +202,7 @@
 		E2ADE06D296783E300851A01 /* SourceLanguageHandlerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceLanguageHandlerTests.swift; sourceTree = "<group>"; };
 		A200001B2F00000100000001 /* TargetLanguageHandlerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TargetLanguageHandlerTests.swift; sourceTree = "<group>"; };
 		A200001F2F00000100000001 /* ImportProcessorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportProcessorTests.swift; sourceTree = "<group>"; };
+		A20000232F00000100000001 /* FormattingTagHelperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormattingTagHelperTests.swift; sourceTree = "<group>"; };
 		E2ADE06F296789A600851A01 /* PrewashChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrewashChangesView.swift; sourceTree = "<group>"; };
 		E2ADE071296789F000851A01 /* PrewashProcessor+SampleData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PrewashProcessor+SampleData.swift"; sourceTree = "<group>"; };
 		E2ADE07329678A5800851A01 /* PrewashSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrewashSettingsView.swift; sourceTree = "<group>"; };
@@ -281,6 +284,7 @@
 		E2DF81982964756800B9483E /* TargetLanguageHandler.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TargetLanguageHandler.swift; sourceTree = "<group>"; };
 		E2DF81992964756800B9483E /* JapaneseTargetLanguageHandler.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = JapaneseTargetLanguageHandler.swift; sourceTree = "<group>"; };
 		E2DF819C2964766100B9483E /* Subtitle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Subtitle.swift; sourceTree = "<group>"; };
+		A20000212F00000100000001 /* FormattingTagHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormattingTagHelper.swift; sourceTree = "<group>"; };
 		E2DF819E2964771500B9483E /* SubtitleTimecode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleTimecode.swift; sourceTree = "<group>"; };
 		E2DF81A0296478A400B9483E /* Subtitle+SampleData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Subtitle+SampleData.swift"; sourceTree = "<group>"; };
 		E2DF81A22964795500B9483E /* SubtitleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleTests.swift; sourceTree = "<group>"; };
@@ -455,6 +459,7 @@
 				E2ADE08429684FCF00851A01 /* SentenceTests.swift */,
 				E2ADE04C296609C900851A01 /* ParserProcessorTests.swift */,
 				A200001F2F00000100000001 /* ImportProcessorTests.swift */,
+				A20000232F00000100000001 /* FormattingTagHelperTests.swift */,
 				E2ADE05C2966FFA600851A01 /* PurgeCCProcessorTests.swift */,
 				E2ADE06D296783E300851A01 /* SourceLanguageHandlerTests.swift */,
 				A200001B2F00000100000001 /* TargetLanguageHandlerTests.swift */,
@@ -502,6 +507,7 @@
 				E2ADE0A729698C0700851A01 /* LineSplitInfo.swift */,
 				E2ADE08629684FF600851A01 /* SentenceSource.swift */,
 				E2DF819C2964766100B9483E /* Subtitle.swift */,
+				A20000212F00000100000001 /* FormattingTagHelper.swift */,
 				E2DF819E2964771500B9483E /* SubtitleTimecode.swift */,
 				E2ADE0582966ED6E00851A01 /* ChangedSubtitle.swift */,
 				E2DF81E72965A31500B9483E /* ProcessorError.swift */,
@@ -852,6 +858,7 @@
 				E2B3FBB52972C4AA00722217 /* PleasantTranslateDocument+ViewModel.swift in Sources */,
 				E2DF820B2965EC6400B9483E /* SubtitlesView.swift in Sources */,
 				E2DF819D2964766100B9483E /* Subtitle.swift in Sources */,
+				A20000222F00000100000001 /* FormattingTagHelper.swift in Sources */,
 				E2DF81F72965BF8800B9483E /* TranslatorMenu.swift in Sources */,
 				E2DF81AC296488CA00B9483E /* GoogleTranslator.swift in Sources */,
 				E2ADE06929671EFA00851A01 /* PrewashProcessor.swift in Sources */,
@@ -877,6 +884,7 @@
 				E2ADE089296852D000851A01 /* ParseSentencesProcessorTests.swift in Sources */,
 				E2ADE04D296609C900851A01 /* ParserProcessorTests.swift in Sources */,
 				A20000202F00000100000001 /* ImportProcessorTests.swift in Sources */,
+				A20000242F00000100000001 /* FormattingTagHelperTests.swift in Sources */,
 				E2ADE06E296783E300851A01 /* SourceLanguageHandlerTests.swift in Sources */,
 				A200001C2F00000100000001 /* TargetLanguageHandlerTests.swift in Sources */,
 				E2ADE05D2966FFA600851A01 /* PurgeCCProcessorTests.swift in Sources */,
