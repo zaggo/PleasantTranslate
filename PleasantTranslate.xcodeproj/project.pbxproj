@@ -16,6 +16,7 @@
 		A100000E2F00000100000001 /* TranslationContextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000D2F00000100000001 /* TranslationContextTests.swift */; };
 		A10000102F00000100000001 /* TranslationContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000F2F00000100000001 /* TranslationContext.swift */; };
 		A10000122F00000100000001 /* GoogleTranslatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000112F00000100000001 /* GoogleTranslatorTests.swift */; };
+		A10000142F00000100000001 /* LanguagePairSupportStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000132F00000100000001 /* LanguagePairSupportStore.swift */; };
 		E224BDAD2EAD433E00D8D6DA /* FoundationModelsTranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = E224BDAC2EAD433E00D8D6DA /* FoundationModelsTranslator.swift */; };
 		E24DE5CC29B925F200966EE4 /* SplitTranslationProcessorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E24DE5CB29B925F200966EE4 /* SplitTranslationProcessorTests.swift */; };
 		E25216BD2B41FE6900C294B0 /* TimeshiftProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E25216BC2B41FE6900C294B0 /* TimeshiftProcessor.swift */; };
@@ -157,6 +158,7 @@
 		A100000D2F00000100000001 /* TranslationContextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationContextTests.swift; sourceTree = "<group>"; };
 		A100000F2F00000100000001 /* TranslationContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationContext.swift; sourceTree = "<group>"; };
 		A10000112F00000100000001 /* GoogleTranslatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleTranslatorTests.swift; sourceTree = "<group>"; };
+		A10000132F00000100000001 /* LanguagePairSupportStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanguagePairSupportStore.swift; sourceTree = "<group>"; };
 		E224BDAC2EAD433E00D8D6DA /* FoundationModelsTranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoundationModelsTranslator.swift; sourceTree = "<group>"; };
 		E24DE5CB29B925F200966EE4 /* SplitTranslationProcessorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitTranslationProcessorTests.swift; sourceTree = "<group>"; };
 		E25216BC2B41FE6900C294B0 /* TimeshiftProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeshiftProcessor.swift; sourceTree = "<group>"; };
@@ -511,6 +513,7 @@
 			isa = PBXGroup;
 			children = (
 				E2DF81AA296488CA00B9483E /* Translator.swift */,
+				A10000132F00000100000001 /* LanguagePairSupportStore.swift */,
 				A100000F2F00000100000001 /* TranslationContext.swift */,
 				E2DF81AB296488CA00B9483E /* DeeplTranslator.swift */,
 				E2DD94F52CC534520023D1EA /* OpenAiTranslator.swift */,
@@ -758,6 +761,7 @@
 				E2DF818229646EE700B9483E /* ImportProcessor.swift in Sources */,
 				E2ADE072296789F000851A01 /* PrewashProcessor+SampleData.swift in Sources */,
 				E2DF81AD296488CA00B9483E /* Translator.swift in Sources */,
+				A10000142F00000100000001 /* LanguagePairSupportStore.swift in Sources */,
 				A10000102F00000100000001 /* TranslationContext.swift in Sources */,
 				E2ADE0572966EB5B00851A01 /* AvailableCCPatterns.swift in Sources */,
 				E2DF819F2964771500B9483E /* SubtitleTimecode.swift in Sources */,

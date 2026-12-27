@@ -294,4 +294,44 @@ final class TestTranslatorTests: XCTestCase {
             XCTAssertEqual(serviceName, UnsupportedFallbackTranslator.displayName)
         }
     }
+
+    func testLanguagePairSupportStorePersistsEntryReasonAndClears() {
+        let suiteName = "com.pleasantsoftware.PleasantTranslateTests.LanguagePairSupportStore.\(UUID().uuidString)"
+        guard let userDefaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Failed to create isolated UserDefaults suite")
+            return
+        }
+        defer { userDefaults.removePersistentDomain(forName: suiteName) }
+
+        let store = LanguagePairSupportStore(userDefaults: userDefaults)
+        store.setStatus(.unsupported, reason: "No Klingon", translator: "openai", model: "gpt-4o", source: "tlh", target: "ja")
+        store.setStatus(.supported, reason: nil, translator: "openai", model: "gpt-4o", source: "en", target: "ja")
+
+        let reloadedStore = LanguagePairSupportStore(userDefaults: userDefaults)
+        XCTAssertEqual(reloadedStore.status(translator: "openai", model: "gpt-4o", source: "tlh", target: "ja"), .unsupported)
+        XCTAssertEqual(reloadedStore.entry(translator: "openai", model: "gpt-4o", source: "tlh", target: "ja")?.reason, "No Klingon")
+        XCTAssertEqual(reloadedStore.status(translator: "openai", model: "gpt-4o", source: "en", target: "ja"), .supported)
+
+        reloadedStore.clear(translator: "openai", model: "gpt-4o", source: "tlh", target: "ja")
+        XCTAssertNil(reloadedStore.entry(translator: "openai", model: "gpt-4o", source: "tlh", target: "ja"))
+        XCTAssertEqual(reloadedStore.status(translator: "openai", model: "gpt-4o", source: "en", target: "ja"), .supported)
+
+        reloadedStore.clearAll()
+        XCTAssertNil(reloadedStore.entry(translator: "openai", model: "gpt-4o", source: "en", target: "ja"))
+    }
+
+    func testUnsupportedLanguagePairErrorDescription() {
+        let error = TranslatorError.unsupportedLanguagePair(
+            sourceName: "Klingon",
+            targetName: "Japanese",
+            serviceName: "OpenAI",
+            reason: "Not supported"
+        )
+        let description = error.errorDescription ?? ""
+        XCTAssertTrue(description.contains("OpenAI"))
+        XCTAssertTrue(description.contains("Klingon"))
+        XCTAssertTrue(description.contains("Japanese"))
+        XCTAssertTrue(description.contains("not PleasantTranslate"))
+        XCTAssertTrue(description.contains("Not supported"))
+    }
 }

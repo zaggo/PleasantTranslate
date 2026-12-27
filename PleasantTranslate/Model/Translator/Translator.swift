@@ -63,6 +63,9 @@ protocol Translator: AnyObject, Identifiable {
 
     static var supportsFallbackSourceLanguages: Bool { get }
     static func fetchSupportedSourceLanguages(apiKey: String, urlSession: URLSession) async throws -> Set<String>?
+
+    static var modelIdentifierForSupportCache: String { get }
+    func verifyLanguagePairSupport(sourceLanguageDisplayName: String, targetLanguageDisplayName: String) async throws
 }
 
 // MARK: Default Settings View & Usage
@@ -113,6 +116,13 @@ extension Translator {
 
         return nil
     }
+}
+
+// MARK: Default Language Pair Support Verification
+extension Translator {
+    static var modelIdentifierForSupportCache: String { "" }
+
+    func verifyLanguagePairSupport(sourceLanguageDisplayName: String, targetLanguageDisplayName: String) async throws {}
 }
 
 /// Thread-safe in-memory cache of supported source language codes keyed by translator identifier and API key hash.
@@ -231,6 +241,7 @@ enum TranslatorError: LocalizedError {
     case translationCancelled
     case translationIssue(String)
     case unsupportedSourceLanguage(languageName: String, serviceName: String)
+    case unsupportedLanguagePair(sourceName: String, targetName: String, serviceName: String, reason: String? = nil)
 
     var errorDescription: String? {
         switch self {
@@ -260,6 +271,21 @@ enum TranslatorError: LocalizedError {
                 languageName,
                 serviceName
             )
+        case let .unsupportedLanguagePair(sourceName, targetName, serviceName, reason):
+            let base = String(
+                format: NSLocalizedString(
+                    "The selected translation backend (%@) does not support translating from '%@' to '%@'. This is a limitation of %@, not PleasantTranslate.",
+                    comment: ""
+                ),
+                serviceName,
+                sourceName,
+                targetName,
+                serviceName
+            )
+            if let reason, !reason.isEmpty {
+                return "\(base)\n\(reason)"
+            }
+            return base
         }
     }
 
