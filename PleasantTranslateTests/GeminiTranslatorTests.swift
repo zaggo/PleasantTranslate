@@ -340,4 +340,59 @@ final class GeminiTranslatorTests: XCTestCase {
             XCTAssertEqual(msg, "Quota exceeded")
         }
     }
+
+    func testFetchAvailableModelsFiltersAndStripsPrefix() async throws {
+        var capturedRequest: URLRequest?
+        MockGeminiURLProtocol.requestHandler = { request in
+            capturedRequest = request
+            let payload: [String: Any] = [
+                "models": [
+                    ["name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent", "countTokens"]],
+                    ["name": "models/gemini-2.5-pro", "supportedGenerationMethods": ["generateContent"]],
+                    ["name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]],
+                    ["name": "models/gemini-2.5-flash-tts", "supportedGenerationMethods": ["generateContent"]],
+                    ["name": "models/imagen-3.0-generate-002", "supportedGenerationMethods": ["predict"]]
+                ]
+            ]
+            let data = try JSONSerialization.data(withJSONObject: payload)
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+
+        let models = try await GeminiTranslator.fetchAvailableModels(apiKey: "test-key", urlSession: mockSession)
+        XCTAssertEqual(capturedRequest?.url?.absoluteString, "https://generativelanguage.googleapis.com/v1beta/models")
+        XCTAssertEqual(capturedRequest?.value(forHTTPHeaderField: "x-goog-api-key"), "test-key")
+        XCTAssertEqual(models, ["gemini-2.5-pro", "gemini-2.5-flash"])
+    }
+
+    func testFetchAvailableModelsFallsBackToDefaultsWhenEmpty() async throws {
+        MockGeminiURLProtocol.requestHandler = { request in
+            let payload: [String: Any] = ["models": []]
+            let data = try JSONSerialization.data(withJSONObject: payload)
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+
+        let models = try await GeminiTranslator.fetchAvailableModels(apiKey: "test-key", urlSession: mockSession)
+        XCTAssertEqual(models, GeminiTranslator.defaultModels)
+    }
+
+    func testCalculateCostUSDAndEstimateUsage() {
+        let flashCost = GeminiTranslator.calculateCostUSD(model: "gemini-2.5-flash", promptTokens: 1_000_000, completionTokens: 1_000_000)
+        XCTAssertNotNil(flashCost)
+        XCTAssertEqual(flashCost ?? 0, 2.80, accuracy: 0.001)
+
+        let proCost = GeminiTranslator.calculateCostUSD(model: "gemini-2.5-pro", promptTokens: 1_000_000, completionTokens: 1_000_000)
+        XCTAssertNotNil(proCost)
+        XCTAssertEqual(proCost ?? 0, 11.25, accuracy: 0.001)
+
+        let sentences = makeSentences(["Hello world.", "How are you?"])
+        let estimate = GeminiTranslator.estimateUsage(for: sentences, glossary: [:], sourceLanguage: "en", targetLanguage: "de")
+        XCTAssertNotNil(estimate)
+        XCTAssertGreaterThan(estimate?.promptTokens ?? 0, 0)
+        XCTAssertGreaterThan(estimate?.completionTokens ?? 0, 0)
+        XCTAssertNotNil(estimate?.estimatedCostUSD)
+    }
+
+    func testSettingsViewIsNonNil() {
+        XCTAssertNotNil(GeminiTranslator.settingsView)
+    }
 }

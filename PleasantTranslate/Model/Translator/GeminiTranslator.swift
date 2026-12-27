@@ -138,6 +138,22 @@ class GeminiTranslator: Translator {
         }
     }
 
+    static var settingsView: AnyView? {
+        AnyView(GeminiTranslatorSettingsView())
+    }
+
+    // Approximate USD per 1M tokens (input, output including thinking tokens) for known models.
+    private static let modelPricingPerMillionTokens: [(prefix: String, input: Double, output: Double)] = [
+        ("gemini-3.1-pro", 2.00, 12.00),
+        ("gemini-3-pro", 2.00, 12.00),
+        ("gemini-3-flash", 0.50, 3.00),
+        ("gemini-2.5-pro", 1.25, 10.00),
+        ("gemini-2.5-flash-lite", 0.10, 0.40),
+        ("gemini-2.5-flash", 0.30, 2.50),
+        ("gemini-2.0-flash-lite", 0.075, 0.30),
+        ("gemini-2.0-flash", 0.10, 0.40)
+    ]
+
     // MARK: - Initialization
     required convenience init(apiKey: String,
                               sourceLanguage: String,
@@ -181,12 +197,102 @@ class GeminiTranslator: Translator {
         self.apiUrl = apiUrl
     }
 
+    // MARK: - Model Discovery & Cost Estimation
+    static func fetchAvailableModels(apiKey: String, urlSession: URLSession = .shared) async throws -> [String] {
+        guard let url = URL(string: modelsURLString) else {
+            throw TranslatorError.cannotComposeUrl
+        }
+
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = "GET"
+        urlRequest.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+
+        let (data, response) = try await urlSession.data(for: urlRequest)
+        guard let response = response as? HTTPURLResponse else {
+            throw TranslatorError.invalidHTTPResponse
+        }
+
+        switch response.statusCode {
+        case (200 ..< 300):
+            let modelsResponse = try JSONDecoder().decode(GeminiModelsResponse.self, from: data)
+            let filtered = Set(
+                modelsResponse.models
+                    .filter { $0.supportedGenerationMethods?.contains("generateContent") == true }
+                    .map { model in
+                        model.name.hasPrefix("models/") ? String(model.name.dropFirst("models/".count)) : model.name
+                    }
+                    .filter(isSupportedTextModel)
+            ).sorted(by: { $0.localizedStandardCompare($1) == .orderedDescending })
+            return filtered.isEmpty ? defaultModels : filtered
+        default:
+            let apiMessage = (try? JSONDecoder().decode(GeminiErrorResponse.self, from: data))?.error.message
+            throw TranslatorError.invalidHTTPStatus(response.statusCode, message: apiMessage)
+        }
+    }
+
+    private static func isSupportedTextModel(_ id: String) -> Bool {
+        let lower = id.lowercased()
+        guard lower.hasPrefix("gemini-") else {
+            return false
+        }
+        let excludedSubstrings = [
+            "embedding", "imagen", "veo", "tts", "aqa",
+            "audio", "robotics", "computer-use", "deep-research"
+        ]
+        return !excludedSubstrings.contains(where: { lower.contains($0) })
+    }
+
+    static func calculateCostUSD(model: String, promptTokens: Int, completionTokens: Int) -> Double? {
+        let lower = model.lowercased()
+        guard let pricing = modelPricingPerMillionTokens.first(where: { lower.hasPrefix($0.prefix) }) else {
+            return nil
+        }
+        let inputCost = (Double(promptTokens) / 1_000_000.0) * pricing.input
+        let outputCost = (Double(completionTokens) / 1_000_000.0) * pricing.output
+        return inputCost + outputCost
+    }
+
+    static func estimateUsage(for sentences: [Sentence],
+                              glossary: [String: String],
+                              sourceLanguage: String,
+                              targetLanguage: String) -> TranslationUsageSummary? {
+        let uncachedSentences = sentences.filter { glossary[$0.text] == nil }
+        guard !uncachedSentences.isEmpty else { return nil }
+
+        let totalCharacters = uncachedSentences.reduce(0) { $0 + $1.text.count }
+        let charsPerToken: Double = ["ja", "zh", "ko"].contains(sourceLanguage.lowercased()) ? 1.5 : 4.0
+        let contentTokens = Int(ceil(Double(totalCharacters) / charsPerToken))
+
+        let batchSize = Double(max(1, selectedBatchSize))
+        let batchCount = max(1, Int(ceil(Double(uncachedSentences.count) / batchSize)))
+        let promptOverheadPerBatch = 350
+        let jsonItemOverheadPerSentence = 8
+
+        let estimatedPromptTokens = contentTokens
+            + (batchCount * promptOverheadPerBatch)
+            + (uncachedSentences.count * jsonItemOverheadPerSentence)
+        let outputScale: Double = ["ja", "zh", "ko"].contains(targetLanguage.lowercased()) ? 1.3 : 1.1
+        let estimatedCompletionTokens = Int(ceil(Double(contentTokens) * outputScale))
+            + (uncachedSentences.count * jsonItemOverheadPerSentence)
+
+        let model = selectedModel
+        let cost = calculateCostUSD(model: model,
+                                    promptTokens: estimatedPromptTokens,
+                                    completionTokens: estimatedCompletionTokens)
+        return TranslationUsageSummary(promptTokens: estimatedPromptTokens,
+                                       completionTokens: estimatedCompletionTokens,
+                                       estimatedCostUSD: cost,
+                                       modelName: model)
+    }
+
     var lastTranslationUsage: TranslationUsageSummary? {
         guard totalPromptTokens > 0 || totalCompletionTokens > 0 else { return nil }
         return TranslationUsageSummary(
             promptTokens: totalPromptTokens,
             completionTokens: totalCompletionTokens,
-            estimatedCostUSD: nil,
+            estimatedCostUSD: Self.calculateCostUSD(model: model,
+                                                    promptTokens: totalPromptTokens,
+                                                    completionTokens: totalCompletionTokens),
             modelName: model
         )
     }
@@ -476,5 +582,104 @@ class GeminiTranslator: Translator {
 
     private struct GeminiErrorDetail: Decodable {
         let message: String
+    }
+
+    private struct GeminiModelsResponse: Decodable {
+        let models: [GeminiModelInfo]
+    }
+
+    private struct GeminiModelInfo: Decodable {
+        let name: String
+        let supportedGenerationMethods: [String]?
+    }
+
+    private static let modelsURLString = "https://generativelanguage.googleapis.com/v1beta/models"
+}
+
+struct GeminiTranslatorSettingsView: View {
+    @AppStorage(GeminiTranslator.modelDefaultsKey) private var selectedModel: String = GeminiTranslator.defaultModel
+    @AppStorage(GeminiTranslator.thinkingModeDefaultsKey) private var selectedThinkingMode: String = GeminiThinkingMode.auto.rawValue
+    @AppStorage(GeminiTranslator.batchSizeDefaultsKey) private var selectedBatchSize: Int = GeminiBatchSizeOption.oneThousand.rawValue
+    @State private var models: [String] = GeminiTranslator.availableModels
+    @State private var isLoadingModels = false
+    @State private var fetchError: String?
+
+    private var pickerModels: [String] {
+        models.contains(selectedModel) ? models : [selectedModel] + models
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                Picker("Model:", selection: $selectedModel) {
+                    ForEach(pickerModels, id: \.self) { model in
+                        Text(model).tag(model)
+                    }
+                }
+                .pickerStyle(.menu)
+
+                if isLoadingModels {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Button {
+                        refreshModels()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Refresh available Gemini models")
+                }
+            }
+
+            Picker("Thinking:", selection: $selectedThinkingMode) {
+                ForEach(GeminiThinkingMode.allCases) { mode in
+                    Text(mode.displayName).tag(mode.rawValue)
+                }
+            }
+            .pickerStyle(.menu)
+
+            Picker("Batch Size:", selection: $selectedBatchSize) {
+                ForEach(GeminiBatchSizeOption.allCases) { option in
+                    Text(option.displayName).tag(option.rawValue)
+                }
+            }
+            .pickerStyle(.menu)
+
+            if let fetchError {
+                Text(fetchError)
+                    .font(.caption2)
+                    .foregroundColor(.red)
+            }
+        }
+    }
+
+    private func refreshModels() {
+        guard let apiKey = ApiKeyStorage.shared.selectedApiKey(for: GeminiTranslator.identifier)?.apiKey,
+              !apiKey.isEmpty else {
+            fetchError = NSLocalizedString("Select a Gemini API key first.", comment: "")
+            return
+        }
+
+        fetchError = nil
+        isLoadingModels = true
+        Task {
+            do {
+                let fetched = try await GeminiTranslator.fetchAvailableModels(apiKey: apiKey)
+                await MainActor.run {
+                    GeminiTranslator.availableModels = fetched
+                    models = fetched
+                    if !fetched.contains(selectedModel), let first = fetched.first {
+                        selectedModel = first
+                    }
+                    isLoadingModels = false
+                }
+            } catch {
+                await MainActor.run {
+                    fetchError = error.localizedDescription
+                    isLoadingModels = false
+                }
+            }
+        }
     }
 }
