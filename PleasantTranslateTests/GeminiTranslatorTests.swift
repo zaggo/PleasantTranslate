@@ -503,4 +503,88 @@ final class GeminiTranslatorTests: XCTestCase {
     func testSettingsViewIsNonNil() {
         XCTAssertNotNil(GeminiTranslator.settingsView)
     }
+
+    func testSystemInstructionIncludesTranslationContextWhenSet() async throws {
+        XCTAssertTrue(GeminiTranslator.supportsTranslationContext)
+        XCTAssertTrue(GeminiTranslator.supportsAutoContextDetection)
+
+        let sentences = makeSentences(["Who goes there?"])
+        var capturedBody: [String: Any]?
+
+        MockGeminiURLProtocol.requestHandler = { request in
+            if let bodyData = self.requestBodyData(from: request) {
+                capturedBody = try JSONSerialization.jsonObject(with: bodyData) as? [String: Any]
+            }
+            let content = #"{"translations":[{"index":0,"text":"Wer ist da?"}]}"#
+            let responseData = try self.makeGeminiResponseData(content: content)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, responseData)
+        }
+
+        let translator = try GeminiTranslator(
+            apiKey: "test-gemini-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: Progress(totalUnitCount: 1),
+            model: "gemini-2.5-flash",
+            thinkingMode: .off,
+            maxTranslationsPerRequest: 1000,
+            urlSession: mockSession
+        )
+        translator.translationContext = "Dark Nordic noir thriller"
+
+        let batch: TranslationBatch = [
+            TranslationRequest(index: 0, sentence: sentences[0], originalCharacterCount: sentences[0].text.count)
+        ]
+        _ = try await translator.translate(batch: batch)
+
+        let systemInstruction = try XCTUnwrap(capturedBody?["systemInstruction"] as? [String: Any])
+        let parts = try XCTUnwrap(systemInstruction["parts"] as? [[String: Any]])
+        let systemText = try XCTUnwrap(parts.first?["text"] as? String)
+        XCTAssertTrue(systemText.contains("Dark Nordic noir thriller"))
+    }
+
+    func testDetectTranslationContextReturnsTrimmedSummaryAndTracksUsage() async throws {
+        var capturedBody: [String: Any]?
+
+        MockGeminiURLProtocol.requestHandler = { request in
+            if let bodyData = self.requestBodyData(from: request) {
+                capturedBody = try JSONSerialization.jsonObject(with: bodyData) as? [String: Any]
+            }
+            let responseData = try self.makeGeminiResponseData(
+                content: "  A dark Nordic noir crime thriller set in winter.  \n",
+                promptTokens: 120,
+                candidatesTokens: 25
+            )
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, responseData)
+        }
+
+        let translator = try GeminiTranslator(
+            apiKey: "test-gemini-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: Progress(totalUnitCount: 1),
+            model: "gemini-2.5-flash",
+            thinkingMode: .off,
+            maxTranslationsPerRequest: 1000,
+            urlSession: mockSession
+        )
+
+        let summary = try await translator.detectTranslationContext(
+            filename: "The.Bridge.S01E01",
+            sampleLines: ["Inspector, we found a body on the bridge.", "Don't touch anything."]
+        )
+
+        XCTAssertEqual(summary, "A dark Nordic noir crime thriller set in winter.")
+        let usage = try XCTUnwrap(translator.lastTranslationUsage)
+        XCTAssertEqual(usage.promptTokens, 120)
+        XCTAssertEqual(usage.completionTokens, 25)
+
+        let generationConfig = try XCTUnwrap(capturedBody?["generationConfig"] as? [String: Any])
+        XCTAssertEqual(generationConfig["responseMimeType"] as? String, "text/plain")
+        XCTAssertNil(generationConfig["responseSchema"])
+    }
 }

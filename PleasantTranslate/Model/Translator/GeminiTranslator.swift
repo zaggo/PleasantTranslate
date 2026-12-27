@@ -343,7 +343,7 @@ class GeminiTranslator: Translator {
             throw TranslatorError.translationIssue("Failed to encode Gemini input batch")
         }
 
-        let systemPrompt = """
+        var systemPrompt = """
             You are an experienced audiovisual translator specializing in film and TV subtitles.
             Translate the dialog items in the user's JSON from \(sourceLanguage) to \(targetLanguage).
 
@@ -365,14 +365,11 @@ class GeminiTranslator: Translator {
             - Return one item in `translations` for every item in `items`, preserving each item's exact `index` integer.
             """
 
-        let thinkingConfig: ThinkingConfig?
-        if let level = thinkingMode.thinkingLevel(for: model) {
-            thinkingConfig = ThinkingConfig(thinkingBudget: nil, thinkingLevel: level)
-        } else if let budget = thinkingMode.thinkingBudget(for: model) {
-            thinkingConfig = ThinkingConfig(thinkingBudget: budget, thinkingLevel: nil)
-        } else {
-            thinkingConfig = nil
+        if let trimmedContext = translationContext?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !trimmedContext.isEmpty {
+            systemPrompt += "\n\nFilm / Scene Context:\n\(trimmedContext)"
         }
+
         let requestBody = GeminiGenerateContentRequest(
             systemInstruction: Content(role: nil, parts: [Part(text: systemPrompt)]),
             contents: [Content(role: "user", parts: [Part(text: inputJsonString)])],
@@ -380,10 +377,82 @@ class GeminiTranslator: Translator {
             generationConfig: GenerationConfig(
                 responseMimeType: "application/json",
                 responseSchema: .translationBatchSchema,
-                thinkingConfig: thinkingConfig
+                thinkingConfig: currentThinkingConfig()
             )
         )
 
+        let translatedContent = try await performGenerateContentRequest(requestBody)
+        let payloadData = Data(translatedContent.utf8)
+        let payload: TranslationPayload
+        do {
+            payload = try jsonDecoder.decode(TranslationPayload.self, from: payloadData)
+        } catch {
+            throw TranslatorError.translationIssue("Invalid JSON translation payload: \(error.localizedDescription)")
+        }
+
+        guard payload.translations.count == batch.count else {
+            throw TranslatorError.translationIssue("Translation count mismatch: expected \(batch.count), got \(payload.translations.count)")
+        }
+
+        var translatedByIndex: [Int: String] = [:]
+        translatedByIndex.reserveCapacity(payload.translations.count)
+        for item in payload.translations {
+            if translatedByIndex.updateValue(item.text, forKey: item.index) != nil {
+                throw TranslatorError.translationIssue("Duplicate translation index: \(item.index)")
+            }
+        }
+
+        var result = TranslationBatch()
+        result.reserveCapacity(batch.count)
+        for request in batch {
+            guard let text = translatedByIndex[request.index] else {
+                throw TranslatorError.translationIssue("Missing translation for index \(request.index)")
+            }
+            let translatedSentence = request.sentence.translate(with: text)
+            result.append(.init(index: request.index,
+                                sentence: translatedSentence,
+                                originalCharacterCount: request.originalCharacterCount))
+        }
+
+        recentContext = zip(batch, result)
+            .suffix(maxContextItems)
+            .map { ContextItem(source: $0.0.sentence.text, translation: $0.1.sentence.text) }
+
+        return result
+    }
+
+    func detectTranslationContext(filename: String?, sampleLines: [String]) async throws -> String {
+        let prompt = TranslationContextHelper.detectionPrompt(filename: filename, sampleLines: sampleLines)
+        let requestBody = GeminiGenerateContentRequest(
+            systemInstruction: nil,
+            contents: [Content(role: "user", parts: [Part(text: prompt)])],
+            safetySettings: Self.permissiveSafetySettings,
+            generationConfig: GenerationConfig(
+                responseMimeType: "text/plain",
+                responseSchema: nil,
+                thinkingConfig: currentThinkingConfig()
+            )
+        )
+
+        let responseText = try await performGenerateContentRequest(requestBody)
+        return responseText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func currentThinkingConfig() -> ThinkingConfig? {
+        if let level = thinkingMode.thinkingLevel(for: model) {
+            return ThinkingConfig(thinkingBudget: nil, thinkingLevel: level)
+        } else if let budget = thinkingMode.thinkingBudget(for: model) {
+            return ThinkingConfig(thinkingBudget: budget, thinkingLevel: nil)
+        }
+        return nil
+    }
+
+    private func performGenerateContentRequest(_ requestBody: GeminiGenerateContentRequest) async throws -> String {
+        var urlRequest = URLRequest(url: apiUrl)
+        urlRequest.httpMethod = "POST"
+        urlRequest.timeoutInterval = 600
+        urlRequest.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         urlRequest.httpBody = try jsonEncoder.encode(requestBody)
 
         let (data, response) = try await urlSession.data(for: urlRequest)
@@ -409,8 +478,8 @@ class GeminiTranslator: Translator {
                 throw TranslatorError.noTranslation
             }
 
-            guard let translatedContent = candidate.content?.parts?.compactMap(\.text).joined(),
-                  !translatedContent.isEmpty else {
+            guard let contentText = candidate.content?.parts?.compactMap(\.text).joined(),
+                  !contentText.isEmpty else {
                 if let finishReason = candidate.finishReason, finishReason != "STOP" {
                     throw TranslatorError.translationIssue(finishReason)
                 }
@@ -421,43 +490,7 @@ class GeminiTranslator: Translator {
                 throw TranslatorError.translationIssue(finishReason)
             }
 
-            let payloadData = Data(translatedContent.utf8)
-            let payload: TranslationPayload
-            do {
-                payload = try jsonDecoder.decode(TranslationPayload.self, from: payloadData)
-            } catch {
-                throw TranslatorError.translationIssue("Invalid JSON translation payload: \(error.localizedDescription)")
-            }
-
-            guard payload.translations.count == batch.count else {
-                throw TranslatorError.translationIssue("Translation count mismatch: expected \(batch.count), got \(payload.translations.count)")
-            }
-
-            var translatedByIndex: [Int: String] = [:]
-            translatedByIndex.reserveCapacity(payload.translations.count)
-            for item in payload.translations {
-                if translatedByIndex.updateValue(item.text, forKey: item.index) != nil {
-                    throw TranslatorError.translationIssue("Duplicate translation index: \(item.index)")
-                }
-            }
-
-            var result = TranslationBatch()
-            result.reserveCapacity(batch.count)
-            for request in batch {
-                guard let text = translatedByIndex[request.index] else {
-                    throw TranslatorError.translationIssue("Missing translation for index \(request.index)")
-                }
-                let translatedSentence = request.sentence.translate(with: text)
-                result.append(.init(index: request.index,
-                                    sentence: translatedSentence,
-                                    originalCharacterCount: request.originalCharacterCount))
-            }
-
-            recentContext = zip(batch, result)
-                .suffix(maxContextItems)
-                .map { ContextItem(source: $0.0.sentence.text, translation: $0.1.sentence.text) }
-
-            return result
+            return contentText
         default:
             let errorBody = String(data: data, encoding: .utf8) ?? "<non-utf8 body>"
             logger.error("Gemini HTTP \(response.statusCode): \(errorBody)")
@@ -479,6 +512,7 @@ class GeminiTranslator: Translator {
     private var totalCompletionTokens = 0
     let progress: Progress
     var glossary: [String: String]
+    var translationContext: String?
 
     private let jsonEncoder = JSONEncoder()
     private let jsonDecoder = JSONDecoder()
@@ -494,6 +528,8 @@ class GeminiTranslator: Translator {
     let maxTranslationsPerRequest: Int
     let executeParallelRequests = false
     static let needsApiKey = true
+    static let supportsTranslationContext = true
+    static let supportsAutoContextDetection = true
 
     lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pleasantsoftware.PleasantTranslate", category: String(describing: Self.self))
 
@@ -504,7 +540,7 @@ class GeminiTranslator: Translator {
 
     // MARK: - Codable Models
     private struct GeminiGenerateContentRequest: Encodable {
-        let systemInstruction: Content
+        let systemInstruction: Content?
         let contents: [Content]
         let safetySettings: [SafetySetting]
         let generationConfig: GenerationConfig
@@ -526,7 +562,7 @@ class GeminiTranslator: Translator {
 
     private struct GenerationConfig: Encodable {
         let responseMimeType: String
-        let responseSchema: ResponseSchema
+        let responseSchema: ResponseSchema?
         let thinkingConfig: ThinkingConfig?
     }
 
