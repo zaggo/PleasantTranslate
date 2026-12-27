@@ -187,6 +187,7 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
             GoogleTranslator.self,
             DeeplTranslator.self,
             OpenAiTranslator.self,
+            GeminiTranslator.self,
         ]
         if #available(macOS 26.0, *) {
             list.append(FoundationModelsTranslator.self)

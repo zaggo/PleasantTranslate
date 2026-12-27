@@ -93,6 +93,8 @@ struct TranslationSettingsView: View {
 
     @ObservedObject var processor: TranslationProcessor
     @AppStorage(OpenAiTranslator.modelDefaultsKey) private var selectedOpenAiModel: String = OpenAiTranslator.defaultModel
+    @AppStorage(GeminiTranslator.modelDefaultsKey) private var selectedGeminiModel: String = GeminiTranslator.defaultModel
+    @AppStorage(GeminiTranslator.batchSizeDefaultsKey) private var selectedGeminiBatchSize: Int = GeminiBatchSizeOption.oneThousand.rawValue
     @State private var showApiKeyManager: Bool = false
     @State private var showClearGlossaryConfirmation: Bool = false
 }
