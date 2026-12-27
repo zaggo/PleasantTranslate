@@ -567,4 +567,27 @@ final class OpenAiTranslatorTests: XCTestCase {
 
         XCTAssertEqual(capturedTimeout, 600)
     }
+
+    func testTranslateDoesNotDoubleCountIncrementalProgress() async throws {
+        let sentences = makeSentences(["One.", "Two."])
+        let progress = Progress(totalUnitCount: Int64(sentences.count))
+        let translator = try OpenAiTranslator(
+            apiKey: "test-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: progress,
+            urlSession: mockSession
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            progress.completedUnitCount += 2
+            let content = #"{"translations":[{"index":0,"text":"Eins."},{"index":1,"text":"Zwei."}]}"#
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, try self.makeOpenAIResponseData(content: content))
+        }
+
+        _ = try await translator.translate(sentences: sentences)
+        XCTAssertEqual(progress.completedUnitCount, Int64(sentences.count))
+    }
 }

@@ -208,7 +208,10 @@ extension Translator {
                 var translatedRequests = TranslationBatch()
                 for try await translatedBatch in group {
                     translatedRequests.append(contentsOf: translatedBatch)
-                    self.progress.completedUnitCount += Int64(translatedBatch.count)
+                    let expectedCompleted = Int64(glosarTranslations.count + translatedRequests.count)
+                    if self.progress.completedUnitCount < expectedCompleted {
+                        self.progress.completedUnitCount = expectedCompleted
+                    }
                     logger.debug("Update progess completion \(self.progress.completedUnitCount) by \(translatedBatch.count)")
                     if progress.isCancelled {
                         throw TranslatorError.translationCancelled
@@ -220,7 +223,10 @@ extension Translator {
             for batch in translationBatches {
                 let translatedBatch = try await self.translate(batch: batch)
                 translatedRequests.append(contentsOf:  translatedBatch)
-                self.progress.completedUnitCount += Int64(translatedBatch.count)
+                let expectedCompleted = Int64(glosarTranslations.count + translatedRequests.count)
+                if self.progress.completedUnitCount < expectedCompleted {
+                    self.progress.completedUnitCount = expectedCompleted
+                }
                 logger.debug("Update progess completion \(self.progress.completedUnitCount) by \(translatedBatch.count)")
                 if progress.isCancelled {
                     throw TranslatorError.translationCancelled
