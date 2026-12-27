@@ -316,5 +316,50 @@ final class DeeplTranslatorTests: XCTestCase {
         XCTAssertEqual(languages, Set(["de", "es"]))
         XCTAssertFalse(OpenAiTranslator.supportsFallbackSourceLanguages)
         XCTAssertFalse(GeminiTranslator.supportsFallbackSourceLanguages)
+
+        MockDeeplURLProtocol.requestHandler = { _ in
+            XCTFail("Expected repeat call with same API key to hit SourceLanguageSupportCache")
+            throw URLError(.cancelled)
+        }
+        let cachedLanguages = try await DeeplTranslator.fetchSupportedSourceLanguages(apiKey: apiKey, urlSession: mockSession)
+        XCTAssertEqual(cachedLanguages, Set(["de", "es"]))
+    }
+
+    func testFetchSupportedSourceLanguagesUsesProEndpointForNonFxKey() async throws {
+        var capturedURL: URL?
+
+        MockDeeplURLProtocol.requestHandler = { request in
+            capturedURL = request.url
+            let data = try JSONSerialization.data(withJSONObject: [
+                ["language": "FR", "name": "French"]
+            ])
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+
+        let apiKey = "test-deepl-pro-key-\(UUID().uuidString)"
+        let languages = try await DeeplTranslator.fetchSupportedSourceLanguages(apiKey: apiKey, urlSession: mockSession)
+
+        XCTAssertEqual(capturedURL?.absoluteString, "https://api.deepl.com/v2/languages?type=source")
+        XCTAssertEqual(languages, Set(["fr"]))
+    }
+
+    func testFetchSupportedSourceLanguagesThrowsInvalidHTTPStatusWithDecodedMessage() async throws {
+        MockDeeplURLProtocol.requestHandler = { request in
+            let data = try JSONSerialization.data(withJSONObject: [
+                "message": "Invalid DeepL auth key"
+            ])
+            return (HTTPURLResponse(url: request.url!, statusCode: 403, httpVersion: nil, headerFields: nil)!, data)
+        }
+
+        let apiKey = "test-deepl-error-key-\(UUID().uuidString):fx"
+        do {
+            _ = try await DeeplTranslator.fetchSupportedSourceLanguages(apiKey: apiKey, urlSession: mockSession)
+            XCTFail("Expected TranslatorError.invalidHTTPStatus")
+        } catch TranslatorError.invalidHTTPStatus(let statusCode, let message) {
+            XCTAssertEqual(statusCode, 403)
+            XCTAssertEqual(message, "Invalid DeepL auth key")
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
     }
 }
