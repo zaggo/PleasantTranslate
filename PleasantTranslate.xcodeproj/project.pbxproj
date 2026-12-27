@@ -41,6 +41,7 @@
 		E2ADE06C2967795E00851A01 /* PrewashLineContinuationPattern.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE06B2967795E00851A01 /* PrewashLineContinuationPattern.swift */; };
 		E2ADE06E296783E300851A01 /* SourceLanguageHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE06D296783E300851A01 /* SourceLanguageHandlerTests.swift */; };
 		A200001C2F00000100000001 /* TargetLanguageHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200001B2F00000100000001 /* TargetLanguageHandlerTests.swift */; };
+		A20000202F00000100000001 /* ImportProcessorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200001F2F00000100000001 /* ImportProcessorTests.swift */; };
 		E2ADE070296789A600851A01 /* PrewashChangesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE06F296789A600851A01 /* PrewashChangesView.swift */; };
 		E2ADE072296789F000851A01 /* PrewashProcessor+SampleData.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE071296789F000851A01 /* PrewashProcessor+SampleData.swift */; };
 		E2ADE07429678A5800851A01 /* PrewashSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE07329678A5800851A01 /* PrewashSettingsView.swift */; };
@@ -198,6 +199,7 @@
 		E2ADE06B2967795E00851A01 /* PrewashLineContinuationPattern.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrewashLineContinuationPattern.swift; sourceTree = "<group>"; };
 		E2ADE06D296783E300851A01 /* SourceLanguageHandlerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceLanguageHandlerTests.swift; sourceTree = "<group>"; };
 		A200001B2F00000100000001 /* TargetLanguageHandlerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TargetLanguageHandlerTests.swift; sourceTree = "<group>"; };
+		A200001F2F00000100000001 /* ImportProcessorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportProcessorTests.swift; sourceTree = "<group>"; };
 		E2ADE06F296789A600851A01 /* PrewashChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrewashChangesView.swift; sourceTree = "<group>"; };
 		E2ADE071296789F000851A01 /* PrewashProcessor+SampleData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PrewashProcessor+SampleData.swift"; sourceTree = "<group>"; };
 		E2ADE07329678A5800851A01 /* PrewashSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrewashSettingsView.swift; sourceTree = "<group>"; };
@@ -452,6 +454,7 @@
 				E2DF81A22964795500B9483E /* SubtitleTests.swift */,
 				E2ADE08429684FCF00851A01 /* SentenceTests.swift */,
 				E2ADE04C296609C900851A01 /* ParserProcessorTests.swift */,
+				A200001F2F00000100000001 /* ImportProcessorTests.swift */,
 				E2ADE05C2966FFA600851A01 /* PurgeCCProcessorTests.swift */,
 				E2ADE06D296783E300851A01 /* SourceLanguageHandlerTests.swift */,
 				A200001B2F00000100000001 /* TargetLanguageHandlerTests.swift */,
@@ -873,6 +876,7 @@
 				E2DF81A32964795500B9483E /* SubtitleTests.swift in Sources */,
 				E2ADE089296852D000851A01 /* ParseSentencesProcessorTests.swift in Sources */,
 				E2ADE04D296609C900851A01 /* ParserProcessorTests.swift in Sources */,
+				A20000202F00000100000001 /* ImportProcessorTests.swift in Sources */,
 				E2ADE06E296783E300851A01 /* SourceLanguageHandlerTests.swift in Sources */,
 				A200001C2F00000100000001 /* TargetLanguageHandlerTests.swift in Sources */,
 				E2ADE05D2966FFA600851A01 /* PurgeCCProcessorTests.swift in Sources */,

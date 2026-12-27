@@ -25,6 +25,25 @@
 import SwiftUI
 import Combine
 
+enum HtmlTagHandling: String, CaseIterable, Codable, Identifiable {
+    case purge
+    case keepBasicFormatting
+    case dontPurge
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .purge:
+            return NSLocalizedString("Purge", comment: "")
+        case .keepBasicFormatting:
+            return NSLocalizedString("Keep <i>, <b>, <u> (Experimental)", comment: "")
+        case .dontPurge:
+            return NSLocalizedString("Don't Purge", comment: "")
+        }
+    }
+}
+
 class ImportProcessor: Processor {
     // MARK: - Initialization
     required init(inputProvider: Processor?, document: PleasantTranslateDocument) {
@@ -37,6 +56,7 @@ class ImportProcessor: Processor {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         sourceFileUrl = try container.decode(.sourceFileUrl)
         rawSubtitles = try container.decodeIfPresent(.rawSubtitles)
+        htmlTagHandling = try container.decodeIfPresent(.htmlTagHandling) ?? .purge
         
         if rawSubtitles != nil {
             Task { await process() }
@@ -49,6 +69,7 @@ class ImportProcessor: Processor {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(sourceFileUrl, forKey: .sourceFileUrl)
         try container.encode(rawSubtitles, forKey: .rawSubtitles)
+        try container.encode(htmlTagHandling, forKey: .htmlTagHandling)
     }
 
     // MARK: - UI
@@ -114,10 +135,13 @@ class ImportProcessor: Processor {
             }
         }
         
-        if purgeHtml {
-            processedString = processedString.replacingOccurrences(of: "<[^>]+>", with: "",
-                                                                   options: .regularExpression,
-                                                                   range: nil)
+        switch htmlTagHandling {
+        case .purge:
+            processedString = processedString.purgeHTMLTags
+        case .keepBasicFormatting:
+            processedString = processedString.keepBasicFormattingHTMLTags
+        case .dontPurge:
+            break
         }
         
         if replaceCRNL {
@@ -169,18 +193,40 @@ class ImportProcessor: Processor {
     @Published var replaceCRNL: Bool = true {
         didSet { Task{ await resetProcessor() } }
     }
-    @Published var purgeHtml: Bool = true {
-        didSet { Task{ await resetProcessor() } }
+    @Published var htmlTagHandling: HtmlTagHandling = .purge {
+        didSet { Task { await resetProcessor() } }
     }
 
     // MARK: - Constants
     private enum CodingKeys: CodingKey {
-        case sourceFileUrl, rawSubtitles
+        case sourceFileUrl, rawSubtitles, htmlTagHandling
     }
 }
 
 extension String {
     var purgeHTMLTags: String {
         self.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression, range: nil)
+    }
+
+    var keepBasicFormattingHTMLTags: String {
+        guard let regex = try? NSRegularExpression(pattern: "<[^>]+>") else {
+            return self
+        }
+        let nsString = self as NSString
+        let matches = regex.matches(in: self, range: NSRange(location: 0, length: nsString.length))
+        guard !matches.isEmpty else { return self }
+
+        let allowedTags: Set<String> = ["<i>", "</i>", "<b>", "</b>", "<u>", "</u>"]
+        let mutable = NSMutableString(string: self)
+        for match in matches.reversed() {
+            let tag = nsString.substring(with: match.range)
+            let lowercased = tag.lowercased()
+            if allowedTags.contains(lowercased) {
+                mutable.replaceCharacters(in: match.range, with: lowercased)
+            } else {
+                mutable.replaceCharacters(in: match.range, with: "")
+            }
+        }
+        return mutable as String
     }
 }

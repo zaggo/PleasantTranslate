@@ -45,8 +45,12 @@ struct ImportSettingsView: View {
                         VStack(alignment: .leading) {
                             Toggle("Replace `cr` `nl`",
                                    isOn: $processor.replaceCRNL)
-                            Toggle("Purge HTML Tags",
-                                   isOn: $processor.purgeHtml)
+                            Picker("HTML Tags", selection: $processor.htmlTagHandling) {
+                                ForEach(HtmlTagHandling.allCases) { option in
+                                    Text(option.displayName).tag(option)
+                                }
+                            }
+                            .pickerStyle(.menu)
                         }
                         .controlSize(.small)
                     }
