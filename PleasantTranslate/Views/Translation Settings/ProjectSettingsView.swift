@@ -39,7 +39,9 @@ struct ProjectSettingsView: View {
                 }
                 .controlSize(.small)
                 .padding()
-                .background(Color.secondaryBackground)
+                .frame(maxWidth: .infinity)
+                .background(Color(.alternatingContentBackgroundColors[1]))
+                .cornerRadius(5)
             }, label: {
                 HStack(spacing: 2) {
                     Text(document.sourceLanguage.displayName)
