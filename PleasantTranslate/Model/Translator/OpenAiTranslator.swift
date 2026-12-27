@@ -62,6 +62,9 @@ class OpenAiTranslator: Translator {
         }
     }
 
+    static let supportsTranslationContext = true
+    static let supportsAutoContextDetection = true
+
     static var settingsView: AnyView? {
         AnyView(OpenAiTranslatorSettingsView())
     }
@@ -218,12 +221,19 @@ class OpenAiTranslator: Translator {
     }
 
     // MARK: - Service
-    func translate(batch: TranslationBatch) async throws -> TranslationBatch {
-        var urlRequest = URLRequest(url: apiUrl)
-        urlRequest.httpMethod = "POST"
-        urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    func detectTranslationContext(filename: String?, sampleLines: [String]) async throws -> String {
+        let prompt = TranslationContextHelper.detectionPrompt(filename: filename, sampleLines: sampleLines)
+        let requestBody = OpenAIPlainRequest(
+            model: model,
+            messages: [
+                .init(role: "user", content: prompt)
+            ]
+        )
+        let content = try await sendChatCompletion(requestBody)
+        return content.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
+    func translate(batch: TranslationBatch) async throws -> TranslationBatch {
         let inputPayload = TranslationInputPayload(
             previous_context: recentContext.isEmpty ? nil : recentContext,
             items: batch.map { TranslationItem(index: $0.index, text: $0.sentence.text) }
@@ -233,7 +243,7 @@ class OpenAiTranslator: Translator {
             throw TranslatorError.translationIssue("Failed to encode OpenAI input batch")
         }
 
-        let systemPrompt = """
+        var systemPrompt = """
             You are an experienced audiovisual translator specializing in film and TV subtitles.
             Translate the dialog items in the user's JSON from \(sourceLanguage) to \(targetLanguage).
 
@@ -255,6 +265,11 @@ class OpenAiTranslator: Translator {
             - Return one item in `translations` for every item in `items`, preserving each item's exact `index` integer.
             """
 
+        if let trimmedContext = translationContext?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !trimmedContext.isEmpty {
+            systemPrompt += "\n\nFilm / Scene Context:\n\(trimmedContext)"
+        }
+
         let requestBody = OpenAIRequest(
             model: model,
             messages: [
@@ -264,6 +279,52 @@ class OpenAiTranslator: Translator {
             response_format: .translationBatchSchema
         )
 
+        let translatedContent = try await sendChatCompletion(requestBody)
+
+        let payloadData = Data(translatedContent.utf8)
+        let payload: TranslationPayload
+        do {
+            payload = try jsonDecoder.decode(TranslationPayload.self, from: payloadData)
+        } catch {
+            throw TranslatorError.translationIssue("Invalid JSON translation payload: \(error.localizedDescription)")
+        }
+
+        guard payload.translations.count == batch.count else {
+            throw TranslatorError.translationIssue("Translation count mismatch: expected \(batch.count), got \(payload.translations.count)")
+        }
+
+        var translatedByIndex: [Int: String] = [:]
+        translatedByIndex.reserveCapacity(payload.translations.count)
+        for item in payload.translations {
+            if translatedByIndex.updateValue(item.text, forKey: item.index) != nil {
+                throw TranslatorError.translationIssue("Duplicate translation index: \(item.index)")
+            }
+        }
+
+        var result = TranslationBatch()
+        result.reserveCapacity(batch.count)
+        for request in batch {
+            guard let text = translatedByIndex[request.index] else {
+                throw TranslatorError.translationIssue("Missing translation for index \(request.index)")
+            }
+            let translatedSentence = request.sentence.translate(with: text)
+            result.append(.init(index: request.index,
+                                sentence: translatedSentence,
+                                originalCharacterCount: request.originalCharacterCount))
+        }
+
+        recentContext = zip(batch, result)
+            .suffix(maxContextItems)
+            .map { ContextItem(source: $0.0.sentence.text, translation: $0.1.sentence.text) }
+
+        return result
+    }
+
+    private func sendChatCompletion<Request: Encodable>(_ requestBody: Request) async throws -> String {
+        var urlRequest = URLRequest(url: apiUrl)
+        urlRequest.httpMethod = "POST"
+        urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         urlRequest.httpBody = try jsonEncoder.encode(requestBody)
 
         let (data, response) = try await urlSession.data(for: urlRequest)
@@ -279,53 +340,16 @@ class OpenAiTranslator: Translator {
                 totalPromptTokens += usage.prompt_tokens
                 totalCompletionTokens += usage.completion_tokens
             }
-            guard let translatedChoice = openAiResponse.choices.first else {
+            guard let choice = openAiResponse.choices.first else {
                 throw TranslatorError.noTranslation
             }
-            guard let translatedMessage = translatedChoice.message else {
-                throw TranslatorError.translationIssue(translatedChoice.finish_reason)
+            guard let message = choice.message else {
+                throw TranslatorError.translationIssue(choice.finish_reason)
             }
-            guard let translatedContent = translatedMessage.content else {
-                throw TranslatorError.translationIssue(translatedMessage.refusal ?? "Unknown Refusal Reason")
+            guard let content = message.content else {
+                throw TranslatorError.translationIssue(message.refusal ?? "Unknown Refusal Reason")
             }
-
-            let payloadData = Data(translatedContent.utf8)
-            let payload: TranslationPayload
-            do {
-                payload = try jsonDecoder.decode(TranslationPayload.self, from: payloadData)
-            } catch {
-                throw TranslatorError.translationIssue("Invalid JSON translation payload: \(error.localizedDescription)")
-            }
-
-            guard payload.translations.count == batch.count else {
-                throw TranslatorError.translationIssue("Translation count mismatch: expected \(batch.count), got \(payload.translations.count)")
-            }
-
-            var translatedByIndex: [Int: String] = [:]
-            translatedByIndex.reserveCapacity(payload.translations.count)
-            for item in payload.translations {
-                if translatedByIndex.updateValue(item.text, forKey: item.index) != nil {
-                    throw TranslatorError.translationIssue("Duplicate translation index: \(item.index)")
-                }
-            }
-
-            var result = TranslationBatch()
-            result.reserveCapacity(batch.count)
-            for request in batch {
-                guard let text = translatedByIndex[request.index] else {
-                    throw TranslatorError.translationIssue("Missing translation for index \(request.index)")
-                }
-                let translatedSentence = request.sentence.translate(with: text)
-                result.append(.init(index: request.index,
-                                    sentence: translatedSentence,
-                                    originalCharacterCount: request.originalCharacterCount))
-            }
-
-            recentContext = zip(batch, result)
-                .suffix(maxContextItems)
-                .map { ContextItem(source: $0.0.sentence.text, translation: $0.1.sentence.text) }
-
-            return result
+            return content
         default:
             let errorBody = String(data: data, encoding: .utf8) ?? "<non-utf8 body>"
             logger.error("OpenAI HTTP \(response.statusCode): \(errorBody)")
@@ -346,6 +370,7 @@ class OpenAiTranslator: Translator {
     private var totalCompletionTokens = 0
     let progress: Progress
     var glossary: [String: String]
+    var translationContext: String?
 
     private let jsonEncoder = JSONEncoder()
     private let jsonDecoder = JSONDecoder()
@@ -369,6 +394,11 @@ class OpenAiTranslator: Translator {
         let model: String
         let messages: [RequestMessage]
         let response_format: ResponseFormat
+    }
+
+    private struct OpenAIPlainRequest: Encodable {
+        let model: String
+        let messages: [RequestMessage]
     }
 
     private struct RequestMessage: Encodable {

@@ -386,4 +386,112 @@ final class OpenAiTranslatorTests: XCTestCase {
         XCTAssertGreaterThan(estimate?.promptTokens ?? 0, 0)
         XCTAssertGreaterThan(estimate?.completionTokens ?? 0, 0)
     }
+
+    func testSystemPromptIncludesTranslationContextWhenSet() async throws {
+        XCTAssertTrue(OpenAiTranslator.supportsTranslationContext)
+        XCTAssertTrue(OpenAiTranslator.supportsAutoContextDetection)
+
+        let sentences = makeSentences(["Hello, Mum."])
+        let progress = Progress(totalUnitCount: 1)
+        let translator = try OpenAiTranslator(
+            apiKey: "test-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: progress,
+            urlSession: mockSession
+        )
+        translator.translationContext = "1970s British comedy-drama"
+
+        var capturedSystemContent: String?
+        MockURLProtocol.requestHandler = { request in
+            let bodyData = try XCTUnwrap(self.requestBodyData(from: request))
+            let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
+            let messages = try XCTUnwrap(json["messages"] as? [[String: Any]])
+            capturedSystemContent = messages.first?["content"] as? String
+
+            let content = #"{"translations":[{"index":0,"text":"Hallo, Mama."}]}"#
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, try self.makeOpenAIResponseData(content: content))
+        }
+
+        let batch = [TranslationRequest(index: 0, sentence: sentences[0], originalCharacterCount: sentences[0].text.count)]
+        _ = try await translator.translate(batch: batch)
+
+        let systemContent = try XCTUnwrap(capturedSystemContent)
+        XCTAssertTrue(systemContent.contains("Film / Scene Context:"))
+        XCTAssertTrue(systemContent.contains("1970s British comedy-drama"))
+    }
+
+    func testSystemPromptOmitsContextWhenWhitespaceOnly() async throws {
+        let sentences = makeSentences(["Hello, Mum."])
+        let progress = Progress(totalUnitCount: 1)
+        let translator = try OpenAiTranslator(
+            apiKey: "test-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: progress,
+            urlSession: mockSession
+        )
+        translator.translationContext = "   \n "
+
+        var capturedSystemContent: String?
+        MockURLProtocol.requestHandler = { request in
+            let bodyData = try XCTUnwrap(self.requestBodyData(from: request))
+            let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
+            let messages = try XCTUnwrap(json["messages"] as? [[String: Any]])
+            capturedSystemContent = messages.first?["content"] as? String
+
+            let content = #"{"translations":[{"index":0,"text":"Hallo, Mama."}]}"#
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, try self.makeOpenAIResponseData(content: content))
+        }
+
+        let batch = [TranslationRequest(index: 0, sentence: sentences[0], originalCharacterCount: sentences[0].text.count)]
+        _ = try await translator.translate(batch: batch)
+
+        let systemContent = try XCTUnwrap(capturedSystemContent)
+        XCTAssertFalse(systemContent.contains("Film / Scene Context"))
+    }
+
+    func testDetectTranslationContextReturnsTrimmedSummaryAndTracksUsage() async throws {
+        let progress = Progress(totalUnitCount: 1)
+        let translator = try OpenAiTranslator(
+            apiKey: "test-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: progress,
+            urlSession: mockSession
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test-key")
+            let bodyData = try XCTUnwrap(self.requestBodyData(from: request))
+            let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
+            XCTAssertNil(json["response_format"])
+            let messages = try XCTUnwrap(json["messages"] as? [[String: Any]])
+            let userContent = try XCTUnwrap(messages.last?["content"] as? String)
+            XCTAssertTrue(userContent.contains("Fawlty.Towers.S01E01"))
+            XCTAssertTrue(userContent.contains("Good morning, Mr. Fawlty."))
+
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, try self.makeOpenAIResponseData(
+                content: "  A witty 1970s British sitcom about an eccentric hotelier. \n ",
+                promptTokens: 120,
+                completionTokens: 25
+            ))
+        }
+
+        let summary = try await translator.detectTranslationContext(
+            filename: "Fawlty.Towers.S01E01",
+            sampleLines: ["Good morning, Mr. Fawlty."]
+        )
+        XCTAssertEqual(summary, "A witty 1970s British sitcom about an eccentric hotelier.")
+
+        let usage = try XCTUnwrap(translator.lastTranslationUsage)
+        XCTAssertEqual(usage.promptTokens, 120)
+        XCTAssertEqual(usage.completionTokens, 25)
+    }
 }
