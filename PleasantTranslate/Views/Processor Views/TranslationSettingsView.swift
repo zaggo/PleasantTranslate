@@ -42,6 +42,9 @@ struct TranslationSettingsView: View {
                     }
                 }
             }
+            if let service = processor.document?.translationService, service.supportsTranslationContext {
+                translationContextView(supportsAuto: service.supportsAutoContextDetection)
+            }
             HStack {
                 Text("Glossary contains \(processor.glossary.count) translations")
                 Button("Clear") {
@@ -80,6 +83,52 @@ struct TranslationSettingsView: View {
             }
         }
         .multilineTextAlignment(.leading)
+    }
+
+    @ViewBuilder
+    private func translationContextView(supportsAuto: Bool) -> some View {
+        let availableModes = TranslationContextMode.allCases.filter { $0 != .auto || supportsAuto }
+
+        VStack(alignment: .leading, spacing: 4) {
+            Picker("Context:", selection: $processor.contextMode) {
+                ForEach(availableModes) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+            .pickerStyle(.menu)
+
+            if processor.contextMode == .auto, supportsAuto {
+                HStack(alignment: .top, spacing: 4) {
+                    TextField("Detected context (auto on translate)", text: $processor.detectedContext, axis: .vertical)
+                        .textFieldStyle(.roundedBorder)
+                        .lineLimit(2...4)
+                    Button {
+                        processor.detectContextNow()
+                    } label: {
+                        if processor.isDetectingContext {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Text("Detect")
+                        }
+                    }
+                    .disabled(processor.isDetectingContext)
+                }
+                if let error = processor.contextDetectionError {
+                    Text(error)
+                        .font(.caption2)
+                        .foregroundColor(.red)
+                }
+            } else if processor.contextMode == .custom {
+                TextField("e.g. 1970s British sitcom, informal...", text: $processor.customContext, axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(2...4)
+            } else if let description = processor.contextMode.promptDescription {
+                Text(description)
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+        }
     }
 
     private func formatUsageText(_ usage: TranslationUsageSummary, isEstimate: Bool) -> String {
