@@ -49,11 +49,21 @@ protocol Translator: AnyObject, Identifiable {
     static var settingsView: AnyView? { get }
     var maxTranslationsPerRequest: Int { get }
     var executeParallelRequests: Bool { get }
+    var lastTranslationUsage: TranslationUsageSummary? { get }
+    static func estimateUsage(for sentences: [Sentence],
+                              glossary: [String: String],
+                              sourceLanguage: String,
+                              targetLanguage: String) -> TranslationUsageSummary?
 }
 
-// MARK: Default Settings View
+// MARK: Default Settings View & Usage
 extension Translator {
     static var settingsView: AnyView? { nil }
+    var lastTranslationUsage: TranslationUsageSummary? { nil }
+    static func estimateUsage(for sentences: [Sentence],
+                              glossary: [String: String],
+                              sourceLanguage: String,
+                              targetLanguage: String) -> TranslationUsageSummary? { nil }
 }
 
 // MARK: Identifiable Protocol
@@ -132,27 +142,68 @@ extension Translator {
     }
 }
 
-enum TranslatorError: Error {
+enum TranslatorError: LocalizedError {
     case cannotComposeUrl
     case invalidHTTPResponse
-    case invalidHTTPStatus(Int)
+    case invalidHTTPStatus(Int, message: String? = nil)
     case noTranslation
     case translationCancelled
     case translationIssue(String)
-    
-    var localizedDescription: String {
+
+    var errorDescription: String? {
         switch self {
-        case .cannotComposeUrl: "cannotComposeUrl"
-        case .invalidHTTPResponse: "invalidHTTPResponse"
-        case let .invalidHTTPStatus(status): "invalidHTTPStatus: \(status)"
-        case .noTranslation: "noTranslation"
-        case .translationCancelled: "translationCancelled"
-        case let .translationIssue(issue): "translationIssue: \(issue)"
+        case .cannotComposeUrl:
+            return NSLocalizedString("Unable to construct the translation service URL.", comment: "")
+        case .invalidHTTPResponse:
+            return NSLocalizedString("Received an invalid response from the translation service.", comment: "")
+        case let .invalidHTTPStatus(status, message):
+            let summary = Self.humanReadableHTTPStatus(status)
+            if let message, !message.isEmpty {
+                return "\(summary)\n\(message)"
+            }
+            return summary
+        case .noTranslation:
+            return NSLocalizedString("The translation service did not return a translation.", comment: "")
+        case .translationCancelled:
+            return NSLocalizedString("Translation was cancelled.", comment: "")
+        case let .translationIssue(issue):
+            return String(format: NSLocalizedString("Translation error: %@", comment: ""), issue)
+        }
+    }
+
+    private static func humanReadableHTTPStatus(_ status: Int) -> String {
+        switch status {
+        case 400:
+            return NSLocalizedString("Bad Request (HTTP 400) – The translation request was invalid.", comment: "")
+        case 401:
+            return NSLocalizedString("Unauthorized (HTTP 401) – Please check your API key.", comment: "")
+        case 403:
+            return NSLocalizedString("Forbidden (HTTP 403) – Access denied. Please check your API key and permissions.", comment: "")
+        case 404:
+            return NSLocalizedString("Not Found (HTTP 404) – The translation endpoint could not be found.", comment: "")
+        case 429:
+            return NSLocalizedString("Too Many Requests (HTTP 429) – Rate limit or quota exceeded. Please wait and try again.", comment: "")
+        case 456:
+            return NSLocalizedString("Quota Exceeded (HTTP 456) – Your translation character quota has been reached.", comment: "")
+        case 500 ... 599:
+            return String(format: NSLocalizedString("Server Error (HTTP %d) – The translation service is temporarily unavailable.", comment: ""), status)
+        default:
+            let reason = HTTPURLResponse.localizedString(forStatusCode: status).capitalized
+            return "\(reason) (HTTP \(status))"
         }
     }
 }
 
 // MARK: - Helper
+struct TranslationUsageSummary: Equatable {
+    let promptTokens: Int
+    let completionTokens: Int
+    let estimatedCostUSD: Double?
+    let modelName: String?
+
+    var totalTokens: Int { promptTokens + completionTokens }
+}
+
 typealias TranslationBatch = [TranslationRequest]
 struct TranslationRequest {
     let index: Int

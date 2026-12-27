@@ -23,30 +23,199 @@
 //
 
 import Foundation
+import SwiftUI
 import os
 
 class OpenAiTranslator: Translator {
     static var displayName: String { NSLocalizedString("OpenAI", comment: "") }
     static var identifier: TranslatorIdentifier { "openai" }
-    
+
+    static let modelDefaultsKey = "openAiTranslatorModel"
+    static let cachedModelsDefaultsKey = "openAiCachedModels"
+    static let defaultModel = "gpt-4o-mini"
+    static let defaultModels = [
+        "gpt-4o-mini",
+        "gpt-4o",
+        "gpt-4.1-mini",
+        "gpt-4.1",
+        "o4-mini"
+    ]
+
+    static var availableModels: [String] {
+        get {
+            if let cached = UserDefaults.standard.stringArray(forKey: cachedModelsDefaultsKey), !cached.isEmpty {
+                return cached
+            }
+            return defaultModels
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: cachedModelsDefaultsKey)
+        }
+    }
+
+    static var selectedModel: String {
+        get {
+            UserDefaults.standard.string(forKey: modelDefaultsKey) ?? defaultModel
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: modelDefaultsKey)
+        }
+    }
+
+    static var settingsView: AnyView? {
+        AnyView(OpenAiTranslatorSettingsView())
+    }
+
+    // Approximate USD per 1M tokens (input, output) for known models.
+    private static let modelPricingPerMillionTokens: [(prefix: String, input: Double, output: Double)] = [
+        ("gpt-5-mini", 0.25, 2.00),
+        ("gpt-5-nano", 0.05, 0.40),
+        ("gpt-5", 1.25, 10.00),
+        ("gpt-4.1-mini", 0.40, 1.60),
+        ("gpt-4.1-nano", 0.10, 0.40),
+        ("gpt-4.1", 2.00, 8.00),
+        ("gpt-4o-mini", 0.15, 0.60),
+        ("gpt-4o", 2.50, 10.00),
+        ("o4-mini", 1.10, 4.40),
+        ("o3-mini", 1.10, 4.40),
+        ("o3", 2.00, 8.00),
+        ("o1-mini", 1.10, 4.40),
+        ("o1", 15.00, 60.00)
+    ]
+
     // MARK: - Initialization
-    required init(apiKey: String,
-                  sourceLanguage: String,
-                  targetLanguage: String,
-                  glossary: [String: String],
-                  progress: Progress) throws {
+    required convenience init(apiKey: String,
+                              sourceLanguage: String,
+                              targetLanguage: String,
+                              glossary: [String: String],
+                              progress: Progress) throws {
+        try self.init(apiKey: apiKey,
+                      sourceLanguage: sourceLanguage,
+                      targetLanguage: targetLanguage,
+                      glossary: glossary,
+                      progress: progress,
+                      model: Self.selectedModel,
+                      maxTranslationsPerRequest: 500,
+                      urlSession: .shared)
+    }
+
+    init(apiKey: String,
+         sourceLanguage: String,
+         targetLanguage: String,
+         glossary: [String: String],
+         progress: Progress,
+         model: String = OpenAiTranslator.selectedModel,
+         maxTranslationsPerRequest: Int = 500,
+         urlSession: URLSession = .shared) throws {
         self.apiKey = apiKey
-        self.sourceLanguage = sourceLanguage
-        self.targetLanguage = targetLanguage
+        self.sourceLanguage = Self.displayLanguageName(for: sourceLanguage)
+        self.targetLanguage = Self.displayLanguageName(for: targetLanguage)
         self.glossary = glossary
         self.progress = progress
-        
+        self.model = model
+        self.maxTranslationsPerRequest = maxTranslationsPerRequest
+        self.urlSession = urlSession
+
         guard let apiUrl = URL(string: apiURLString) else {
             throw TranslatorError.cannotComposeUrl
         }
         self.apiUrl = apiUrl
     }
-    
+
+    // MARK: - Model Discovery & Cost Estimation
+    static func fetchAvailableModels(apiKey: String, urlSession: URLSession = .shared) async throws -> [String] {
+        guard let url = URL(string: modelsURLString) else {
+            throw TranslatorError.cannotComposeUrl
+        }
+
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = "GET"
+        urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+
+        let (data, response) = try await urlSession.data(for: urlRequest)
+        guard let response = response as? HTTPURLResponse else {
+            throw TranslatorError.invalidHTTPResponse
+        }
+
+        switch response.statusCode {
+        case (200 ..< 300):
+            let modelsResponse = try JSONDecoder().decode(OpenAIModelsResponse.self, from: data)
+            let filtered = Set(modelsResponse.data.map(\.id).filter(isSupportedChatModel))
+                .sorted(by: { $0.localizedStandardCompare($1) == .orderedDescending })
+            return filtered.isEmpty ? defaultModels : filtered
+        default:
+            let apiMessage = (try? JSONDecoder().decode(OpenAIErrorResponse.self, from: data))?.error.message
+            throw TranslatorError.invalidHTTPStatus(response.statusCode, message: apiMessage)
+        }
+    }
+
+    private static func isSupportedChatModel(_ id: String) -> Bool {
+        let lower = id.lowercased()
+        let allowedPrefixes = ["gpt-", "o1", "o3", "o4", "o5", "chatgpt-"]
+        guard allowedPrefixes.contains(where: { lower.hasPrefix($0) }) else {
+            return false
+        }
+        let excludedSubstrings = [
+            "audio", "realtime", "transcribe", "tts", "image",
+            "instruct", "search", "embedding", "moderation",
+            "whisper", "dall-e", "diarize"
+        ]
+        return !excludedSubstrings.contains(where: { lower.contains($0) })
+    }
+
+    static func calculateCostUSD(model: String, promptTokens: Int, completionTokens: Int) -> Double? {
+        let lower = model.lowercased()
+        guard let pricing = modelPricingPerMillionTokens.first(where: { lower.hasPrefix($0.prefix) }) else {
+            return nil
+        }
+        let inputCost = (Double(promptTokens) / 1_000_000.0) * pricing.input
+        let outputCost = (Double(completionTokens) / 1_000_000.0) * pricing.output
+        return inputCost + outputCost
+    }
+
+    static func estimateUsage(for sentences: [Sentence],
+                              glossary: [String: String],
+                              sourceLanguage: String,
+                              targetLanguage: String) -> TranslationUsageSummary? {
+        let uncachedSentences = sentences.filter { glossary[$0.text] == nil }
+        guard !uncachedSentences.isEmpty else { return nil }
+
+        let totalCharacters = uncachedSentences.reduce(0) { $0 + $1.text.count }
+        let charsPerToken: Double = ["ja", "zh", "ko"].contains(sourceLanguage.lowercased()) ? 1.5 : 4.0
+        let contentTokens = Int(ceil(Double(totalCharacters) / charsPerToken))
+
+        let batchCount = max(1, Int(ceil(Double(uncachedSentences.count) / 500.0)))
+        let promptOverheadPerBatch = 350
+        let jsonItemOverheadPerSentence = 8
+
+        let estimatedPromptTokens = contentTokens
+            + (batchCount * promptOverheadPerBatch)
+            + (uncachedSentences.count * jsonItemOverheadPerSentence)
+        let outputScale: Double = ["ja", "zh", "ko"].contains(targetLanguage.lowercased()) ? 1.3 : 1.1
+        let estimatedCompletionTokens = Int(ceil(Double(contentTokens) * outputScale))
+            + (uncachedSentences.count * jsonItemOverheadPerSentence)
+
+        let model = selectedModel
+        let cost = calculateCostUSD(model: model,
+                                    promptTokens: estimatedPromptTokens,
+                                    completionTokens: estimatedCompletionTokens)
+        return TranslationUsageSummary(promptTokens: estimatedPromptTokens,
+                                       completionTokens: estimatedCompletionTokens,
+                                       estimatedCostUSD: cost,
+                                       modelName: model)
+    }
+
+    var lastTranslationUsage: TranslationUsageSummary? {
+        guard totalPromptTokens > 0 || totalCompletionTokens > 0 else { return nil }
+        return TranslationUsageSummary(
+            promptTokens: totalPromptTokens,
+            completionTokens: totalCompletionTokens,
+            estimatedCostUSD: Self.calculateCostUSD(model: model,
+                                                    promptTokens: totalPromptTokens,
+                                                    completionTokens: totalCompletionTokens),
+            modelName: model
+        )
+    }
 
     // MARK: - Service
     func translate(batch: TranslationBatch) async throws -> TranslationBatch {
@@ -54,42 +223,62 @@ class OpenAiTranslator: Translator {
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        
-        let batchText = batch
-            .map { "{{\($0.index)}}\($0.sentence.text)" }
-            .joined(separator: "\n")
-        
-        
-        let requestBody: [String: Any] = [
-            "model": "gpt-4o-mini",
-            "messages": [
-                [
-                    "role": "system",
-                 "content":
-                        """
-                        Translate the following movie dialog from \(sourceLanguage) to \(targetLanguage).
-                        Each line represents a sentence. Ignore the index in the `{{}}` for the translation and just put it in front of the translated sentence unaltered. 
-                        Try to keep track of the conversation context over multiple lines of the dialog.
-                        """
-                ],
-                [
-                    "role": "user",
-                    "content": batchText
-                ]
-            ]
-        ]
-        
-        urlRequest.httpBody = try? JSONSerialization.data(withJSONObject: requestBody)
 
-        let (data, response) = try await URLSession.shared.data(for: urlRequest)
-        
+        let inputPayload = TranslationInputPayload(
+            previous_context: recentContext.isEmpty ? nil : recentContext,
+            items: batch.map { TranslationItem(index: $0.index, text: $0.sentence.text) }
+        )
+        let inputJsonData = try jsonEncoder.encode(inputPayload)
+        guard let inputJsonString = String(data: inputJsonData, encoding: .utf8) else {
+            throw TranslatorError.translationIssue("Failed to encode OpenAI input batch")
+        }
+
+        let systemPrompt = """
+            You are an experienced audiovisual translator specializing in film and TV subtitles.
+            Translate the dialog items in the user's JSON from \(sourceLanguage) to \(targetLanguage).
+
+            Context & Continuity:
+            - Read the entire batch first to understand the scene, speaker relationships, tone, and subtext before translating individual lines.
+            - Track speaker dynamics across consecutive items (e.g. formal vs. informal address, family members, friends, strangers) and keep them consistent.
+            - Maintain consistent translations for recurring names, catchphrases, and callbacks throughout the batch.
+            - If `previous_context` is present, use it only as read-only context to maintain continuity across batch boundaries—do not re-translate or include `previous_context` items in `translations`.
+
+            Idioms, Humor & Style:
+            - Prioritize natural, idiomatic spoken dialog over literal word-for-word translation.
+            - Adapt wordplay, puns, sarcasm, and cultural references so their humor or emotional impact lands naturally in \(targetLanguage).
+            - Preserve the register, slang, and emotional intensity of the original lines.
+
+            Subtitle Constraints & Format:
+            - Keep translations concise so they fit natural subtitle reading speed and line lengths.
+            - Never add translator notes, explanations, or bracketed commentary.
+            - Preserve quotation marks and sentence-ending punctuation appropriately for \(targetLanguage).
+            - Return one item in `translations` for every item in `items`, preserving each item's exact `index` integer.
+            """
+
+        let requestBody = OpenAIRequest(
+            model: model,
+            messages: [
+                .init(role: "system", content: systemPrompt),
+                .init(role: "user", content: inputJsonString)
+            ],
+            response_format: .translationBatchSchema
+        )
+
+        urlRequest.httpBody = try jsonEncoder.encode(requestBody)
+
+        let (data, response) = try await urlSession.data(for: urlRequest)
+
         guard let response = response as? HTTPURLResponse else {
             throw TranslatorError.invalidHTTPResponse
         }
-        
+
         switch response.statusCode {
         case (200 ..< 300):
-            let openAiResponse = try self.jsonDecoder.decode(OpenAIResponse.self, from: data)
+            let openAiResponse = try jsonDecoder.decode(OpenAIResponse.self, from: data)
+            if let usage = openAiResponse.usage {
+                totalPromptTokens += usage.prompt_tokens
+                totalCompletionTokens += usage.completion_tokens
+            }
             guard let translatedChoice = openAiResponse.choices.first else {
                 throw TranslatorError.noTranslation
             }
@@ -99,31 +288,50 @@ class OpenAiTranslator: Translator {
             guard let translatedContent = translatedMessage.content else {
                 throw TranslatorError.translationIssue(translatedMessage.refusal ?? "Unknown Refusal Reason")
             }
-            
-            let translations = translatedContent.split(separator: "\n")
-            
-            let pattern = /\{\{(?<index>\d+)\}\}(?<text>.*)/
+
+            let payloadData = Data(translatedContent.utf8)
+            let payload: TranslationPayload
+            do {
+                payload = try jsonDecoder.decode(TranslationPayload.self, from: payloadData)
+            } catch {
+                throw TranslatorError.translationIssue("Invalid JSON translation payload: \(error.localizedDescription)")
+            }
+
+            guard payload.translations.count == batch.count else {
+                throw TranslatorError.translationIssue("Translation count mismatch: expected \(batch.count), got \(payload.translations.count)")
+            }
+
+            var translatedByIndex: [Int: String] = [:]
+            translatedByIndex.reserveCapacity(payload.translations.count)
+            for item in payload.translations {
+                if translatedByIndex.updateValue(item.text, forKey: item.index) != nil {
+                    throw TranslatorError.translationIssue("Duplicate translation index: \(item.index)")
+                }
+            }
+
             var result = TranslationBatch()
-            for (translation, request) in zip(translations, batch) {
-                guard let match = try pattern.wholeMatch(in: translation), let index = Int(match.index) else {
-                    throw TranslatorError.translationIssue("Wrong translation format: \(translation)")
+            result.reserveCapacity(batch.count)
+            for request in batch {
+                guard let text = translatedByIndex[request.index] else {
+                    throw TranslatorError.translationIssue("Missing translation for index \(request.index)")
                 }
-                
-                let text = match.text
-                guard index == request.index else {
-                    throw TranslatorError.translationIssue("Wrong translation index: \(translation)")
-                }
-                let translatedSentence = request.sentence.translate(with: String(text))
+                let translatedSentence = request.sentence.translate(with: text)
                 result.append(.init(index: request.index,
                                     sentence: translatedSentence,
                                     originalCharacterCount: request.originalCharacterCount))
             }
+
+            recentContext = zip(batch, result)
+                .suffix(maxContextItems)
+                .map { ContextItem(source: $0.0.sentence.text, translation: $0.1.sentence.text) }
+
             return result
         default:
-            logger.error("response.statusCode: \(response.statusCode)")
-            throw TranslatorError.invalidHTTPStatus(response.statusCode)
+            let errorBody = String(data: data, encoding: .utf8) ?? "<non-utf8 body>"
+            logger.error("OpenAI HTTP \(response.statusCode): \(errorBody)")
+            let apiMessage = (try? jsonDecoder.decode(OpenAIErrorResponse.self, from: data))?.error.message
+            throw TranslatorError.invalidHTTPStatus(response.statusCode, message: apiMessage)
         }
-        
     }
 
     // MARK: - iVars
@@ -131,34 +339,229 @@ class OpenAiTranslator: Translator {
     private let apiKey: String
     private let sourceLanguage: String
     private let targetLanguage: String
+    private let model: String
+    private let urlSession: URLSession
+    private var recentContext: [ContextItem] = []
+    private var totalPromptTokens = 0
+    private var totalCompletionTokens = 0
     let progress: Progress
     var glossary: [String: String]
-    
+
     private let jsonEncoder = JSONEncoder()
     private let jsonDecoder = JSONDecoder()
 
     // MARK: - Constants
     private let apiURLString = "https://api.openai.com/v1/chat/completions"
-    let maxTranslationsPerRequest = 500
+    private static let modelsURLString = "https://api.openai.com/v1/models"
+    private let maxContextItems = 8
+    let maxTranslationsPerRequest: Int
     let executeParallelRequests = false
     static let needsApiKey = true
 
     lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pleasantsoftware.PleasantTranslate", category: String(describing: Self.self))
 
     // MARK: - Helpers
-    
+    private static func displayLanguageName(for code: String) -> String {
+        Locale(identifier: "en").localizedString(forLanguageCode: code) ?? code
+    }
+
+    private struct OpenAIRequest: Encodable {
+        let model: String
+        let messages: [RequestMessage]
+        let response_format: ResponseFormat
+    }
+
+    private struct RequestMessage: Encodable {
+        let role: String
+        let content: String
+    }
+
+    private struct ResponseFormat: Encodable {
+        let type: String
+        let json_schema: JSONSchemaWrapper
+
+        static let translationBatchSchema = ResponseFormat(
+            type: "json_schema",
+            json_schema: JSONSchemaWrapper(
+                name: "translation_batch",
+                strict: true,
+                schema: RootSchema(
+                    type: "object",
+                    properties: [
+                        "translations": ArraySchema(
+                            type: "array",
+                            items: ItemSchema(
+                                type: "object",
+                                properties: [
+                                    "index": PrimitiveSchema(type: "integer"),
+                                    "text": PrimitiveSchema(type: "string")
+                                ],
+                                required: ["index", "text"],
+                                additionalProperties: false
+                            )
+                        )
+                    ],
+                    required: ["translations"],
+                    additionalProperties: false
+                )
+            )
+        )
+    }
+
+    private struct JSONSchemaWrapper: Encodable {
+        let name: String
+        let strict: Bool
+        let schema: RootSchema
+    }
+
+    private struct RootSchema: Encodable {
+        let type: String
+        let properties: [String: ArraySchema]
+        let required: [String]
+        let additionalProperties: Bool
+    }
+
+    private struct ArraySchema: Encodable {
+        let type: String
+        let items: ItemSchema
+    }
+
+    private struct ItemSchema: Encodable {
+        let type: String
+        let properties: [String: PrimitiveSchema]
+        let required: [String]
+        let additionalProperties: Bool
+    }
+
+    private struct PrimitiveSchema: Encodable {
+        let type: String
+    }
+
+    private struct TranslationInputPayload: Encodable {
+        let previous_context: [ContextItem]?
+        let items: [TranslationItem]
+    }
+
+    private struct ContextItem: Encodable {
+        let source: String
+        let translation: String
+    }
+
+    private struct TranslationPayload: Decodable {
+        let translations: [TranslationItem]
+    }
+
+    private struct TranslationItem: Codable {
+        let index: Int
+        let text: String
+    }
+
     private struct OpenAIResponse: Decodable {
         let choices: [Choice]
+        let usage: Usage?
     }
-    
+
+    private struct Usage: Decodable {
+        let prompt_tokens: Int
+        let completion_tokens: Int
+    }
+
     private struct Choice: Decodable {
         let index: Int
         let message: Message?
         let finish_reason: String
     }
-    
+
     private struct Message: Decodable {
         let content: String?
         let refusal: String?
+    }
+
+    private struct OpenAIErrorResponse: Decodable {
+        let error: OpenAIErrorDetail
+    }
+
+    private struct OpenAIErrorDetail: Decodable {
+        let message: String
+    }
+
+    private struct OpenAIModelsResponse: Decodable {
+        let data: [OpenAIModelInfo]
+    }
+
+    private struct OpenAIModelInfo: Decodable {
+        let id: String
+    }
+}
+
+struct OpenAiTranslatorSettingsView: View {
+    @AppStorage(OpenAiTranslator.modelDefaultsKey) private var selectedModel: String = OpenAiTranslator.defaultModel
+    @State private var models: [String] = OpenAiTranslator.availableModels
+    @State private var isLoadingModels = false
+    @State private var fetchError: String?
+
+    private var pickerModels: [String] {
+        models.contains(selectedModel) ? models : [selectedModel] + models
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Picker("Model:", selection: $selectedModel) {
+                    ForEach(pickerModels, id: \.self) { model in
+                        Text(model).tag(model)
+                    }
+                }
+                .pickerStyle(.menu)
+
+                if isLoadingModels {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Button {
+                        refreshModels()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Refresh available OpenAI models")
+                }
+            }
+
+            if let fetchError {
+                Text(fetchError)
+                    .font(.caption2)
+                    .foregroundColor(.red)
+            }
+        }
+    }
+
+    private func refreshModels() {
+        guard let apiKey = ApiKeyStorage.shared.selectedApiKey(for: OpenAiTranslator.identifier)?.apiKey,
+              !apiKey.isEmpty else {
+            fetchError = NSLocalizedString("Select an OpenAI API key first.", comment: "")
+            return
+        }
+
+        fetchError = nil
+        isLoadingModels = true
+        Task {
+            do {
+                let fetched = try await OpenAiTranslator.fetchAvailableModels(apiKey: apiKey)
+                await MainActor.run {
+                    OpenAiTranslator.availableModels = fetched
+                    models = fetched
+                    if !fetched.contains(selectedModel), let first = fetched.first {
+                        selectedModel = first
+                    }
+                    isLoadingModels = false
+                }
+            } catch {
+                await MainActor.run {
+                    fetchError = error.localizedDescription
+                    isLoadingModels = false
+                }
+            }
+        }
     }
 }

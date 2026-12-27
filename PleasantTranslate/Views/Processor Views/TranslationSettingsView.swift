@@ -68,12 +68,31 @@ struct TranslationSettingsView: View {
             }
             if processor.processorState.didProcess {
                 Text("\(processor.translatedCharacterCount) characters translated with \(processor.translationServiceName), \(processor.toTranslateCharacterCount-processor.translatedCharacterCount) translated with glossary")
+                if let usage = processor.usageSummary {
+                    Text(formatUsageText(usage, isEstimate: false))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            } else if let estimate = processor.estimatedUsageSummary {
+                Text(formatUsageText(estimate, isEstimate: true))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
             }
         }
         .multilineTextAlignment(.leading)
     }
-    
+
+    private func formatUsageText(_ usage: TranslationUsageSummary, isEstimate: Bool) -> String {
+        let prefix = isEstimate ? "Est. usage: ~" : "Usage: "
+        let tokensPart = "\(prefix)\(usage.promptTokens) in / \(isEstimate ? "~" : "")\(usage.completionTokens) out tokens"
+        if let cost = usage.estimatedCostUSD {
+            return "\(tokensPart) (\(String(format: isEstimate ? "~$%.4f" : "$%.4f", cost)))"
+        }
+        return tokensPart
+    }
+
     @ObservedObject var processor: TranslationProcessor
+    @AppStorage(OpenAiTranslator.modelDefaultsKey) private var selectedOpenAiModel: String = OpenAiTranslator.defaultModel
     @State private var showApiKeyManager: Bool = false
     @State private var showClearGlossaryConfirmation: Bool = false
 }

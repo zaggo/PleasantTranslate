@@ -115,6 +115,7 @@ class TranslationProcessor: Processor {
         super.resetProcessor()
         translatedCharacterCount = 0
         self.processingTime = nil
+        self.usageSummary = nil
     }
 
     /// Removes all cached glossary translations and resets cached translation results.
@@ -187,6 +188,7 @@ class TranslationProcessor: Processor {
                 self.processingTime = formattedDuration ?? String(format: NSLocalizedString("%1.1lf s", comment: ""), duration)
                 self.progress = nil
                 self.translatedCharacterCount = translatedCharacters
+                self.usageSummary = translator.lastTranslationUsage
             }
             return .success((translatedSentences, originalSentences))
         } catch {
@@ -197,6 +199,20 @@ class TranslationProcessor: Processor {
         }
     }
     
+    var estimatedUsageSummary: TranslationUsageSummary? {
+        guard let document,
+              case .success(let input) = inputProvider?.cachedResult?.processingResult,
+              let sentences = input as? [Sentence] else {
+            return nil
+        }
+        return document.translationService.estimateUsage(
+            for: sentences,
+            glossary: glossary,
+            sourceLanguage: document.sourceLanguage.twoLetterCode,
+            targetLanguage: document.targetLanguage.twoLetterCode
+        )
+    }
+
     // MARK: - Publishers
     @Published var changedSubtitles: [ChangedSubtitle] = []
     @Published var translationServiceName: String
@@ -204,6 +220,7 @@ class TranslationProcessor: Processor {
     @Published var toTranslateCharacterCount: Int = 0
     @Published var translatedCharacterCount: Int = 0
     @Published var processingTime: String? = nil
+    @Published var usageSummary: TranslationUsageSummary? = nil
     @Published var glossary: [String: String] = [:]
 
     // MARK: - iVars

@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A10000022F00000100000001 /* TestTranslatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000012F00000100000001 /* TestTranslatorTests.swift */; };
+		A10000062F00000100000001 /* OpenAiTranslatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000052F00000100000001 /* OpenAiTranslatorTests.swift */; };
 		A10000042F00000100000001 /* TestTranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000032F00000100000001 /* TestTranslator.swift */; };
 		E224BDAD2EAD433E00D8D6DA /* FoundationModelsTranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = E224BDAC2EAD433E00D8D6DA /* FoundationModelsTranslator.swift */; };
 		E24DE5CC29B925F200966EE4 /* SplitTranslationProcessorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E24DE5CB29B925F200966EE4 /* SplitTranslationProcessorTests.swift */; };
@@ -141,6 +142,7 @@
 
 /* Begin PBXFileReference section */
 		A10000012F00000100000001 /* TestTranslatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestTranslatorTests.swift; sourceTree = "<group>"; };
+		A10000052F00000100000001 /* OpenAiTranslatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAiTranslatorTests.swift; sourceTree = "<group>"; };
 		A10000032F00000100000001 /* TestTranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestTranslator.swift; sourceTree = "<group>"; };
 		E224BDAC2EAD433E00D8D6DA /* FoundationModelsTranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoundationModelsTranslator.swift; sourceTree = "<group>"; };
 		E24DE5CB29B925F200966EE4 /* SplitTranslationProcessorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitTranslationProcessorTests.swift; sourceTree = "<group>"; };
@@ -410,6 +412,7 @@
 				E2ADE0A929699D1200851A01 /* StringUtilitiesTests.swift */,
 				E24DE5CB29B925F200966EE4 /* SplitTranslationProcessorTests.swift */,
 				A10000012F00000100000001 /* TestTranslatorTests.swift */,
+				A10000052F00000100000001 /* OpenAiTranslatorTests.swift */,
 			);
 			path = PleasantTranslateTests;
 			sourceTree = "<group>";
@@ -787,6 +790,7 @@
 				E2ADE05D2966FFA600851A01 /* PurgeCCProcessorTests.swift in Sources */,
 				E2ADE04F29660CD100851A01 /* SharedTestUtilities.swift in Sources */,
 				A10000022F00000100000001 /* TestTranslatorTests.swift in Sources */,
+				A10000062F00000100000001 /* OpenAiTranslatorTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
