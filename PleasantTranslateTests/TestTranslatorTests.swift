@@ -78,7 +78,34 @@ final class TestTranslatorTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(elapsed, .milliseconds(180))
     }
 
-    func testCancellationDuringLatency() async throws {
+    func testTaskCancellationDuringLatency() async throws {
+        let sentences = makeSentences(count: 3)
+        let progress = Progress(totalUnitCount: Int64(sentences.count))
+        let translator = TestTranslator(latencyMs: 2000, progress: progress)
+
+        let task = Task {
+            try await translator.translate(sentences: sentences)
+        }
+
+        try await Task.sleep(for: .milliseconds(50))
+        task.cancel()
+
+        let start = ContinuousClock.now
+        do {
+            _ = try await task.value
+            XCTFail("Expected translation to throw on task cancellation")
+        } catch is CancellationError {
+            // Expected
+        } catch TranslatorError.translationCancelled {
+            // Expected
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        let elapsed = ContinuousClock.now - start
+        XCTAssertLessThan(elapsed, .milliseconds(500))
+    }
+
+    func testProgressCancellationDuringLatency() async throws {
         let sentences = makeSentences(count: 3)
         let progress = Progress(totalUnitCount: Int64(sentences.count))
         let translator = TestTranslator(latencyMs: 2000, progress: progress)
@@ -89,15 +116,14 @@ final class TestTranslatorTests: XCTestCase {
 
         try await Task.sleep(for: .milliseconds(50))
         progress.cancel()
-        task.cancel()
 
         let start = ContinuousClock.now
         do {
             _ = try await task.value
-            XCTFail("Expected translation to throw on cancellation")
-        } catch is CancellationError {
-            // Expected
+            XCTFail("Expected translation to throw on progress cancellation")
         } catch TranslatorError.translationCancelled {
+            // Expected
+        } catch is CancellationError {
             // Expected
         } catch {
             XCTFail("Unexpected error: \(error)")

@@ -59,7 +59,24 @@ final class TestTranslator: Translator {
         }
 
         if latencyMs > 0 {
-            try await Task.sleep(for: .milliseconds(latencyMs))
+            let sleepTask = Task {
+                try await Task.sleep(for: .milliseconds(latencyMs))
+            }
+            progress.cancellationHandler = {
+                sleepTask.cancel()
+            }
+            defer {
+                progress.cancellationHandler = nil
+            }
+            if progress.isCancelled {
+                sleepTask.cancel()
+                throw TranslatorError.translationCancelled
+            }
+            try await withTaskCancellationHandler {
+                try await sleepTask.value
+            } onCancel: {
+                sleepTask.cancel()
+            }
         }
 
         if progress.isCancelled {
