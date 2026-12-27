@@ -1,0 +1,343 @@
+//
+//  GeminiTranslatorTests.swift
+//  PleasantTranslateTests
+//
+
+import XCTest
+@testable import PleasantTranslate
+
+private final class MockGeminiURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var requestHandler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        true
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        guard let handler = Self.requestHandler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+
+        do {
+            let (response, data) = try handler(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+final class GeminiTranslatorTests: XCTestCase {
+    private var mockSession: URLSession!
+
+    override func setUp() {
+        super.setUp()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockGeminiURLProtocol.self]
+        mockSession = URLSession(configuration: config)
+    }
+
+    override func tearDown() {
+        MockGeminiURLProtocol.requestHandler = nil
+        mockSession = nil
+        super.tearDown()
+    }
+
+    private func makeSentences(_ texts: [String]) -> [Sentence] {
+        texts.enumerated().map { index, text in
+            Sentence(
+                text: text,
+                extras: [],
+                sources: [
+                    SentenceSource(subtitleIndex: index, lineIndex: 0, range: text.startIndex..<text.endIndex)
+                ]
+            )
+        }
+    }
+
+    private func makeGeminiResponseData(
+        content: String,
+        finishReason: String = "STOP",
+        promptTokens: Int? = nil,
+        candidatesTokens: Int? = nil,
+        thoughtsTokens: Int? = nil
+    ) throws -> Data {
+        var payload: [String: Any] = [
+            "candidates": [
+                [
+                    "content": [
+                        "role": "model",
+                        "parts": [
+                            ["text": content]
+                        ]
+                    ],
+                    "finishReason": finishReason
+                ]
+            ]
+        ]
+        if let promptTokens, let candidatesTokens {
+            var usage: [String: Any] = [
+                "promptTokenCount": promptTokens,
+                "candidatesTokenCount": candidatesTokens
+            ]
+            if let thoughtsTokens {
+                usage["thoughtsTokenCount"] = thoughtsTokens
+            }
+            payload["usageMetadata"] = usage
+        }
+        return try JSONSerialization.data(withJSONObject: payload)
+    }
+
+    private func requestBodyData(from request: URLRequest) -> Data? {
+        if let body = request.httpBody {
+            return body
+        }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        let bufferSize = 4096
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
+        defer { buffer.deallocate() }
+        while stream.hasBytesAvailable {
+            let read = stream.read(buffer, maxLength: bufferSize)
+            if read > 0 {
+                data.append(buffer, count: read)
+            } else {
+                break
+            }
+        }
+        return data
+    }
+
+    func testTranslateBatchEncodesRequestWithSafetyThinkingAndSchema() async throws {
+        let sentences = makeSentences(["Hello.", "How are you?"])
+        var capturedRequest: URLRequest?
+        var capturedBody: [String: Any]?
+
+        MockGeminiURLProtocol.requestHandler = { request in
+            capturedRequest = request
+            if let bodyData = self.requestBodyData(from: request) {
+                capturedBody = try JSONSerialization.jsonObject(with: bodyData) as? [String: Any]
+            }
+            let content = #"{"translations":[{"index":0,"text":"Hallo."},{"index":1,"text":"Wie geht es dir?"}]}"#
+            let responseData = try self.makeGeminiResponseData(content: content)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, responseData)
+        }
+
+        let translator = try GeminiTranslator(
+            apiKey: "test-gemini-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: Progress(totalUnitCount: 2),
+            model: "gemini-2.5-flash",
+            thinkingMode: .medium,
+            maxTranslationsPerRequest: 1000,
+            urlSession: mockSession
+        )
+
+        let (translated, charCount) = try await translator.translate(sentences: sentences)
+        XCTAssertEqual(translated.map(\.text), ["Hallo.", "Wie geht es dir?"])
+        XCTAssertEqual(charCount, 18)
+
+        XCTAssertEqual(capturedRequest?.url?.absoluteString,
+                       "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")
+        XCTAssertEqual(capturedRequest?.value(forHTTPHeaderField: "x-goog-api-key"), "test-gemini-key")
+
+        let safetySettings = try XCTUnwrap(capturedBody?["safetySettings"] as? [[String: String]])
+        let categories = Set(safetySettings.compactMap { $0["category"] })
+        XCTAssertEqual(categories, [
+            "HARM_CATEGORY_HARASSMENT",
+            "HARM_CATEGORY_HATE_SPEECH",
+            "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+            "HARM_CATEGORY_DANGEROUS_CONTENT"
+        ])
+        XCTAssertTrue(safetySettings.allSatisfy { $0["threshold"] == "BLOCK_NONE" })
+
+        let generationConfig = try XCTUnwrap(capturedBody?["generationConfig"] as? [String: Any])
+        XCTAssertEqual(generationConfig["responseMimeType"] as? String, "application/json")
+        XCTAssertNotNil(generationConfig["responseSchema"] as? [String: Any])
+
+        let thinkingConfig = try XCTUnwrap(generationConfig["thinkingConfig"] as? [String: Any])
+        XCTAssertEqual(thinkingConfig["thinkingBudget"] as? Int, 8192)
+        XCTAssertNotNil(capturedBody?["systemInstruction"] as? [String: Any])
+    }
+
+    func testThinkingOffClampsTo128ForGemini25ProAndZeroForFlash() async throws {
+        var capturedBudgets: [Int] = []
+
+        MockGeminiURLProtocol.requestHandler = { request in
+            if let bodyData = self.requestBodyData(from: request),
+               let json = try JSONSerialization.jsonObject(with: bodyData) as? [String: Any],
+               let genConfig = json["generationConfig"] as? [String: Any],
+               let thinking = genConfig["thinkingConfig"] as? [String: Any],
+               let budget = thinking["thinkingBudget"] as? Int {
+                capturedBudgets.append(budget)
+            }
+            let content = #"{"translations":[{"index":0,"text":"Hallo."}]}"#
+            let responseData = try self.makeGeminiResponseData(content: content)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, responseData)
+        }
+
+        let proTranslator = try GeminiTranslator(
+            apiKey: "test-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: Progress(totalUnitCount: 1),
+            model: "gemini-2.5-pro",
+            thinkingMode: .off,
+            maxTranslationsPerRequest: 1000,
+            urlSession: mockSession
+        )
+        _ = try await proTranslator.translate(sentences: makeSentences(["Hello."]))
+
+        let flashTranslator = try GeminiTranslator(
+            apiKey: "test-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: Progress(totalUnitCount: 1),
+            model: "gemini-2.5-flash",
+            thinkingMode: .off,
+            maxTranslationsPerRequest: 1000,
+            urlSession: mockSession
+        )
+        _ = try await flashTranslator.translate(sentences: makeSentences(["Hello."]))
+
+        XCTAssertEqual(capturedBudgets, [128, 0])
+    }
+
+    func testTranslateSequentialBatchesPropagatePreviousContextAndUsage() async throws {
+        let sentences = makeSentences(["Hello.", "World."])
+        var capturedInputs: [[String: Any]] = []
+
+        MockGeminiURLProtocol.requestHandler = { request in
+            let bodyData = try XCTUnwrap(self.requestBodyData(from: request))
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
+            let contents = try XCTUnwrap(body["contents"] as? [[String: Any]])
+            let parts = try XCTUnwrap(contents.first?["parts"] as? [[String: Any]])
+            let userText = try XCTUnwrap(parts.first?["text"] as? String)
+            let inputJson = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(userText.utf8)) as? [String: Any])
+            capturedInputs.append(inputJson)
+
+            let items = try XCTUnwrap(inputJson["items"] as? [[String: Any]])
+            let idx = try XCTUnwrap(items.first?["index"] as? Int)
+            let replyText = idx == 0 ? "Hallo." : "Welt."
+            let content = #"{"translations":[{"index":\#(idx),"text":"\#(replyText)"}]}"#
+            let responseData = try self.makeGeminiResponseData(
+                content: content,
+                promptTokens: 100,
+                candidatesTokens: 20,
+                thoughtsTokens: 30
+            )
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, responseData)
+        }
+
+        let translator = try GeminiTranslator(
+            apiKey: "test-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: Progress(totalUnitCount: 2),
+            model: "gemini-2.5-flash",
+            thinkingMode: .auto,
+            maxTranslationsPerRequest: 1,
+            urlSession: mockSession
+        )
+
+        let (translated, _) = try await translator.translate(sentences: sentences)
+        XCTAssertEqual(translated.map(\.text), ["Hallo.", "Welt."])
+        XCTAssertEqual(capturedInputs.count, 2)
+        XCTAssertNil(capturedInputs[0]["previous_context"])
+        let prev = try XCTUnwrap(capturedInputs[1]["previous_context"] as? [[String: String]])
+        XCTAssertEqual(prev, [["source": "Hello.", "translation": "Hallo."]])
+
+        let usage = try XCTUnwrap(translator.lastTranslationUsage)
+        XCTAssertEqual(usage.promptTokens, 200)
+        XCTAssertEqual(usage.completionTokens, 100) // (20 + 30) * 2
+        XCTAssertEqual(usage.modelName, "gemini-2.5-flash")
+    }
+
+    func testTranslateErrorCases() async throws {
+        // 1. Prompt blocked
+        MockGeminiURLProtocol.requestHandler = { request in
+            let payload: [String: Any] = [
+                "candidates": [],
+                "promptFeedback": ["blockReason": "SAFETY"]
+            ]
+            let data = try JSONSerialization.data(withJSONObject: payload)
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+
+        let translator = try GeminiTranslator(
+            apiKey: "test-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: Progress(totalUnitCount: 1),
+            model: "gemini-2.5-flash",
+            urlSession: mockSession
+        )
+
+        do {
+            _ = try await translator.translate(sentences: makeSentences(["Hello."]))
+            XCTFail("Expected blockReason error")
+        } catch let error as TranslatorError {
+            guard case .translationIssue(let msg) = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+            XCTAssertTrue(msg.contains("SAFETY"))
+        }
+
+        // 2. Non-STOP finishReason without content
+        MockGeminiURLProtocol.requestHandler = { request in
+            let payload: [String: Any] = [
+                "candidates": [["finishReason": "MAX_TOKENS"]]
+            ]
+            let data = try JSONSerialization.data(withJSONObject: payload)
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        do {
+            _ = try await translator.translate(sentences: makeSentences(["Hello."]))
+            XCTFail("Expected finishReason error")
+        } catch let error as TranslatorError {
+            guard case .translationIssue(let msg) = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+            XCTAssertTrue(msg.contains("MAX_TOKENS"))
+        }
+
+        // 3. HTTP 429 error
+        MockGeminiURLProtocol.requestHandler = { request in
+            let payload: [String: Any] = [
+                "error": ["code": 429, "message": "Quota exceeded"]
+            ]
+            let data = try JSONSerialization.data(withJSONObject: payload)
+            return (HTTPURLResponse(url: request.url!, statusCode: 429, httpVersion: nil, headerFields: nil)!, data)
+        }
+        do {
+            _ = try await translator.translate(sentences: makeSentences(["Hello."]))
+            XCTFail("Expected HTTP 429 error")
+        } catch let error as TranslatorError {
+            guard case .invalidHTTPStatus(let status, let msg) = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+            XCTAssertEqual(status, 429)
+            XCTAssertEqual(msg, "Quota exceeded")
+        }
+    }
+}

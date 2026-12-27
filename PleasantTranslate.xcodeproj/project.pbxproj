@@ -9,6 +9,8 @@
 /* Begin PBXBuildFile section */
 		A10000022F00000100000001 /* TestTranslatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000012F00000100000001 /* TestTranslatorTests.swift */; };
 		A10000062F00000100000001 /* OpenAiTranslatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000052F00000100000001 /* OpenAiTranslatorTests.swift */; };
+		A10000082F00000100000001 /* GeminiTranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000072F00000100000001 /* GeminiTranslator.swift */; };
+		A100000A2F00000100000001 /* GeminiTranslatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000092F00000100000001 /* GeminiTranslatorTests.swift */; };
 		A10000042F00000100000001 /* TestTranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000032F00000100000001 /* TestTranslator.swift */; };
 		E224BDAD2EAD433E00D8D6DA /* FoundationModelsTranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = E224BDAC2EAD433E00D8D6DA /* FoundationModelsTranslator.swift */; };
 		E24DE5CC29B925F200966EE4 /* SplitTranslationProcessorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E24DE5CB29B925F200966EE4 /* SplitTranslationProcessorTests.swift */; };
@@ -143,6 +145,8 @@
 /* Begin PBXFileReference section */
 		A10000012F00000100000001 /* TestTranslatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestTranslatorTests.swift; sourceTree = "<group>"; };
 		A10000052F00000100000001 /* OpenAiTranslatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAiTranslatorTests.swift; sourceTree = "<group>"; };
+		A10000072F00000100000001 /* GeminiTranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeminiTranslator.swift; sourceTree = "<group>"; };
+		A10000092F00000100000001 /* GeminiTranslatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeminiTranslatorTests.swift; sourceTree = "<group>"; };
 		A10000032F00000100000001 /* TestTranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestTranslator.swift; sourceTree = "<group>"; };
 		E224BDAC2EAD433E00D8D6DA /* FoundationModelsTranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoundationModelsTranslator.swift; sourceTree = "<group>"; };
 		E24DE5CB29B925F200966EE4 /* SplitTranslationProcessorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitTranslationProcessorTests.swift; sourceTree = "<group>"; };
@@ -413,6 +417,7 @@
 				E24DE5CB29B925F200966EE4 /* SplitTranslationProcessorTests.swift */,
 				A10000012F00000100000001 /* TestTranslatorTests.swift */,
 				A10000052F00000100000001 /* OpenAiTranslatorTests.swift */,
+				A10000092F00000100000001 /* GeminiTranslatorTests.swift */,
 			);
 			path = PleasantTranslateTests;
 			sourceTree = "<group>";
@@ -494,6 +499,7 @@
 				E2DF81AA296488CA00B9483E /* Translator.swift */,
 				E2DF81AB296488CA00B9483E /* DeeplTranslator.swift */,
 				E2DD94F52CC534520023D1EA /* OpenAiTranslator.swift */,
+				A10000072F00000100000001 /* GeminiTranslator.swift */,
 				E2DF81A9296488CA00B9483E /* GoogleTranslator.swift */,
 				E224BDAC2EAD433E00D8D6DA /* FoundationModelsTranslator.swift */,
 				A10000032F00000100000001 /* TestTranslator.swift */,
@@ -705,6 +711,7 @@
 				E2DF81F62965BF8800B9483E /* TargetLanguageMenu.swift in Sources */,
 				E2DF82082965EBF000B9483E /* ParserProcessor+SampleData.swift in Sources */,
 				E2DD94F62CC534520023D1EA /* OpenAiTranslator.swift in Sources */,
+				A10000082F00000100000001 /* GeminiTranslator.swift in Sources */,
 				E2ADE0B8296AE1C200851A01 /* DisabledSubtitleIdsProvider.swift in Sources */,
 				E2ADE0512966553700851A01 /* DecoratedTextView.swift in Sources */,
 				E2DF81EA2965A5F500B9483E /* SafeDecoding.swift in Sources */,
@@ -791,6 +798,7 @@
 				E2ADE04F29660CD100851A01 /* SharedTestUtilities.swift in Sources */,
 				A10000022F00000100000001 /* TestTranslatorTests.swift in Sources */,
 				A10000062F00000100000001 /* OpenAiTranslatorTests.swift in Sources */,
+				A100000A2F00000100000001 /* GeminiTranslatorTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -1,0 +1,480 @@
+//
+//  GeminiTranslator.swift
+//
+//  Copyright © 2026 Pleasant Software, Freiburg
+//
+//  This file is part of PleasantTranslate.
+//
+//  PleasantTranslate is free software: you can redistribute it and/or modify
+//  it under the terms of the GNU General Public License as published by
+//  the Free Software Foundation, either version 3 of the License, or
+//  any later version.
+//
+//  PleasantTranslate is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+//  GNU General Public License for more details.
+//
+//  You should have received a copy of the GNU General Public License
+//  along with PleasantTranslate. If not, see <http://www.gnu.org/licenses/>.
+//
+
+import Foundation
+import SwiftUI
+import os
+
+enum GeminiThinkingMode: String, CaseIterable, Identifiable {
+    case auto
+    case off
+    case low
+    case medium
+    case high
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .auto: return NSLocalizedString("Auto", comment: "")
+        case .off: return NSLocalizedString("Off", comment: "")
+        case .low: return NSLocalizedString("Low", comment: "")
+        case .medium: return NSLocalizedString("Medium", comment: "")
+        case .high: return NSLocalizedString("High", comment: "")
+        }
+    }
+
+    func thinkingBudget(for model: String) -> Int? {
+        switch self {
+        case .auto:
+            return nil
+        case .off:
+            // gemini-2.5-pro does not support disabling thinking completely (minimum budget is 128).
+            return model.lowercased().hasPrefix("gemini-2.5-pro") ? 128 : 0
+        case .low:
+            return 1024
+        case .medium:
+            return 8192
+        case .high:
+            return 24576
+        }
+    }
+}
+
+enum GeminiBatchSizeOption: Int, CaseIterable, Identifiable {
+    case fiveHundred = 500
+    case oneThousand = 1000
+    case twoThousand = 2000
+    case all = 100_000
+
+    var id: Int { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .fiveHundred: return "500"
+        case .oneThousand: return "1,000"
+        case .twoThousand: return "2,000"
+        case .all: return NSLocalizedString("All (Single Request)", comment: "")
+        }
+    }
+}
+
+class GeminiTranslator: Translator {
+    static var displayName: String { NSLocalizedString("Gemini", comment: "") }
+    static var identifier: TranslatorIdentifier { "gemini" }
+
+    static let modelDefaultsKey = "geminiTranslatorModel"
+    static let cachedModelsDefaultsKey = "geminiCachedModels"
+    static let thinkingModeDefaultsKey = "geminiTranslatorThinkingMode"
+    static let batchSizeDefaultsKey = "geminiTranslatorBatchSize"
+
+    static let defaultModel = "gemini-2.5-flash"
+    static let defaultModels = [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-pro",
+        "gemini-2.0-flash"
+    ]
+
+    static var availableModels: [String] {
+        get {
+            if let cached = UserDefaults.standard.stringArray(forKey: cachedModelsDefaultsKey), !cached.isEmpty {
+                return cached
+            }
+            return defaultModels
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: cachedModelsDefaultsKey)
+        }
+    }
+
+    static var selectedModel: String {
+        get {
+            UserDefaults.standard.string(forKey: modelDefaultsKey) ?? defaultModel
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: modelDefaultsKey)
+        }
+    }
+
+    static var selectedThinkingMode: GeminiThinkingMode {
+        get {
+            if let raw = UserDefaults.standard.string(forKey: thinkingModeDefaultsKey),
+               let mode = GeminiThinkingMode(rawValue: raw) {
+                return mode
+            }
+            return .auto
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: thinkingModeDefaultsKey)
+        }
+    }
+
+    static var selectedBatchSize: Int {
+        get {
+            let stored = UserDefaults.standard.integer(forKey: batchSizeDefaultsKey)
+            return stored > 0 ? stored : GeminiBatchSizeOption.oneThousand.rawValue
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: batchSizeDefaultsKey)
+        }
+    }
+
+    // MARK: - Initialization
+    required convenience init(apiKey: String,
+                              sourceLanguage: String,
+                              targetLanguage: String,
+                              glossary: [String: String],
+                              progress: Progress) throws {
+        try self.init(apiKey: apiKey,
+                      sourceLanguage: sourceLanguage,
+                      targetLanguage: targetLanguage,
+                      glossary: glossary,
+                      progress: progress,
+                      model: Self.selectedModel,
+                      thinkingMode: Self.selectedThinkingMode,
+                      maxTranslationsPerRequest: Self.selectedBatchSize,
+                      urlSession: .shared)
+    }
+
+    init(apiKey: String,
+         sourceLanguage: String,
+         targetLanguage: String,
+         glossary: [String: String],
+         progress: Progress,
+         model: String = GeminiTranslator.selectedModel,
+         thinkingMode: GeminiThinkingMode = GeminiTranslator.selectedThinkingMode,
+         maxTranslationsPerRequest: Int = GeminiTranslator.selectedBatchSize,
+         urlSession: URLSession = .shared) throws {
+        self.apiKey = apiKey
+        self.sourceLanguage = Self.displayLanguageName(for: sourceLanguage)
+        self.targetLanguage = Self.displayLanguageName(for: targetLanguage)
+        self.glossary = glossary
+        self.progress = progress
+        self.model = model
+        self.thinkingMode = thinkingMode
+        self.maxTranslationsPerRequest = maxTranslationsPerRequest
+        self.urlSession = urlSession
+
+        guard let encodedModel = model.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let apiUrl = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent") else {
+            throw TranslatorError.cannotComposeUrl
+        }
+        self.apiUrl = apiUrl
+    }
+
+    var lastTranslationUsage: TranslationUsageSummary? {
+        guard totalPromptTokens > 0 || totalCompletionTokens > 0 else { return nil }
+        return TranslationUsageSummary(
+            promptTokens: totalPromptTokens,
+            completionTokens: totalCompletionTokens,
+            estimatedCostUSD: nil,
+            modelName: model
+        )
+    }
+
+    // MARK: - Service
+    func translate(batch: TranslationBatch) async throws -> TranslationBatch {
+        var urlRequest = URLRequest(url: apiUrl)
+        urlRequest.httpMethod = "POST"
+        urlRequest.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+        let inputPayload = TranslationInputPayload(
+            previous_context: recentContext.isEmpty ? nil : recentContext,
+            items: batch.map { TranslationItem(index: $0.index, text: $0.sentence.text) }
+        )
+        let inputJsonData = try jsonEncoder.encode(inputPayload)
+        guard let inputJsonString = String(data: inputJsonData, encoding: .utf8) else {
+            throw TranslatorError.translationIssue("Failed to encode Gemini input batch")
+        }
+
+        let systemPrompt = """
+            You are an experienced audiovisual translator specializing in film and TV subtitles.
+            Translate the dialog items in the user's JSON from \(sourceLanguage) to \(targetLanguage).
+
+            Context & Continuity:
+            - Read the entire batch first to understand the scene, speaker relationships, tone, and subtext before translating individual lines.
+            - Track speaker dynamics across consecutive items (e.g. formal vs. informal address, family members, friends, strangers) and keep them consistent.
+            - Maintain consistent translations for recurring names, catchphrases, and callbacks throughout the batch.
+            - If `previous_context` is present, use it only as read-only context to maintain continuity across batch boundaries—do not re-translate or include `previous_context` items in `translations`.
+
+            Idioms, Humor & Style:
+            - Prioritize natural, idiomatic spoken dialog over literal word-for-word translation.
+            - Adapt wordplay, puns, sarcasm, and cultural references so their humor or emotional impact lands naturally in \(targetLanguage).
+            - Preserve the register, slang, and emotional intensity of the original lines.
+
+            Subtitle Constraints & Format:
+            - Keep translations concise so they fit natural subtitle reading speed and line lengths.
+            - Never add translator notes, explanations, or bracketed commentary.
+            - Preserve quotation marks and sentence-ending punctuation appropriately for \(targetLanguage).
+            - Return one item in `translations` for every item in `items`, preserving each item's exact `index` integer.
+            """
+
+        let thinkingConfig = thinkingMode.thinkingBudget(for: model).map { ThinkingConfig(thinkingBudget: $0) }
+        let requestBody = GeminiGenerateContentRequest(
+            systemInstruction: Content(role: nil, parts: [Part(text: systemPrompt)]),
+            contents: [Content(role: "user", parts: [Part(text: inputJsonString)])],
+            safetySettings: Self.permissiveSafetySettings,
+            generationConfig: GenerationConfig(
+                responseMimeType: "application/json",
+                responseSchema: .translationBatchSchema,
+                thinkingConfig: thinkingConfig
+            )
+        )
+
+        urlRequest.httpBody = try jsonEncoder.encode(requestBody)
+
+        let (data, response) = try await urlSession.data(for: urlRequest)
+
+        guard let response = response as? HTTPURLResponse else {
+            throw TranslatorError.invalidHTTPResponse
+        }
+
+        switch response.statusCode {
+        case (200 ..< 300):
+            let geminiResponse = try jsonDecoder.decode(GeminiGenerateContentResponse.self, from: data)
+            if let usage = geminiResponse.usageMetadata {
+                totalPromptTokens += usage.promptTokenCount ?? 0
+                totalCompletionTokens += (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0)
+            }
+
+            if let blockReason = geminiResponse.promptFeedback?.blockReason,
+               geminiResponse.candidates?.isEmpty ?? true {
+                throw TranslatorError.translationIssue("Blocked by Gemini safety filter: \(blockReason)")
+            }
+
+            guard let candidate = geminiResponse.candidates?.first else {
+                throw TranslatorError.noTranslation
+            }
+
+            guard let translatedContent = candidate.content?.parts?.compactMap(\.text).joined(),
+                  !translatedContent.isEmpty else {
+                if let finishReason = candidate.finishReason, finishReason != "STOP" {
+                    throw TranslatorError.translationIssue(finishReason)
+                }
+                throw TranslatorError.noTranslation
+            }
+
+            if let finishReason = candidate.finishReason, finishReason != "STOP" {
+                throw TranslatorError.translationIssue(finishReason)
+            }
+
+            let payloadData = Data(translatedContent.utf8)
+            let payload: TranslationPayload
+            do {
+                payload = try jsonDecoder.decode(TranslationPayload.self, from: payloadData)
+            } catch {
+                throw TranslatorError.translationIssue("Invalid JSON translation payload: \(error.localizedDescription)")
+            }
+
+            guard payload.translations.count == batch.count else {
+                throw TranslatorError.translationIssue("Translation count mismatch: expected \(batch.count), got \(payload.translations.count)")
+            }
+
+            var translatedByIndex: [Int: String] = [:]
+            translatedByIndex.reserveCapacity(payload.translations.count)
+            for item in payload.translations {
+                if translatedByIndex.updateValue(item.text, forKey: item.index) != nil {
+                    throw TranslatorError.translationIssue("Duplicate translation index: \(item.index)")
+                }
+            }
+
+            var result = TranslationBatch()
+            result.reserveCapacity(batch.count)
+            for request in batch {
+                guard let text = translatedByIndex[request.index] else {
+                    throw TranslatorError.translationIssue("Missing translation for index \(request.index)")
+                }
+                let translatedSentence = request.sentence.translate(with: text)
+                result.append(.init(index: request.index,
+                                    sentence: translatedSentence,
+                                    originalCharacterCount: request.originalCharacterCount))
+            }
+
+            recentContext = zip(batch, result)
+                .suffix(maxContextItems)
+                .map { ContextItem(source: $0.0.sentence.text, translation: $0.1.sentence.text) }
+
+            return result
+        default:
+            let errorBody = String(data: data, encoding: .utf8) ?? "<non-utf8 body>"
+            logger.error("Gemini HTTP \(response.statusCode): \(errorBody)")
+            let apiMessage = (try? jsonDecoder.decode(GeminiErrorResponse.self, from: data))?.error.message
+            throw TranslatorError.invalidHTTPStatus(response.statusCode, message: apiMessage)
+        }
+    }
+
+    // MARK: - iVars
+    private let apiUrl: URL
+    private let apiKey: String
+    private let sourceLanguage: String
+    private let targetLanguage: String
+    private let model: String
+    private let thinkingMode: GeminiThinkingMode
+    private let urlSession: URLSession
+    private var recentContext: [ContextItem] = []
+    private var totalPromptTokens = 0
+    private var totalCompletionTokens = 0
+    let progress: Progress
+    var glossary: [String: String]
+
+    private let jsonEncoder = JSONEncoder()
+    private let jsonDecoder = JSONDecoder()
+
+    // MARK: - Constants
+    private static let permissiveSafetySettings: [SafetySetting] = [
+        SafetySetting(category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE"),
+        SafetySetting(category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE"),
+        SafetySetting(category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE"),
+        SafetySetting(category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE")
+    ]
+    private let maxContextItems = 8
+    let maxTranslationsPerRequest: Int
+    let executeParallelRequests = false
+    static let needsApiKey = true
+
+    lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pleasantsoftware.PleasantTranslate", category: String(describing: Self.self))
+
+    // MARK: - Helpers
+    private static func displayLanguageName(for code: String) -> String {
+        Locale(identifier: "en").localizedString(forLanguageCode: code) ?? code
+    }
+
+    // MARK: - Codable Models
+    private struct GeminiGenerateContentRequest: Encodable {
+        let systemInstruction: Content
+        let contents: [Content]
+        let safetySettings: [SafetySetting]
+        let generationConfig: GenerationConfig
+    }
+
+    private struct Content: Codable {
+        let role: String?
+        let parts: [Part]?
+    }
+
+    private struct Part: Codable {
+        let text: String?
+    }
+
+    private struct SafetySetting: Encodable {
+        let category: String
+        let threshold: String
+    }
+
+    private struct GenerationConfig: Encodable {
+        let responseMimeType: String
+        let responseSchema: ResponseSchema
+        let thinkingConfig: ThinkingConfig?
+    }
+
+    private struct ThinkingConfig: Encodable {
+        let thinkingBudget: Int
+    }
+
+    private struct ResponseSchema: Encodable {
+        let type: String
+        let properties: [String: ArraySchema]
+        let required: [String]
+
+        static let translationBatchSchema = ResponseSchema(
+            type: "OBJECT",
+            properties: [
+                "translations": ArraySchema(
+                    type: "ARRAY",
+                    items: ItemSchema(
+                        type: "OBJECT",
+                        properties: [
+                            "index": PrimitiveSchema(type: "INTEGER"),
+                            "text": PrimitiveSchema(type: "STRING")
+                        ],
+                        required: ["index", "text"]
+                    )
+                )
+            ],
+            required: ["translations"]
+        )
+    }
+
+    private struct ArraySchema: Encodable {
+        let type: String
+        let items: ItemSchema
+    }
+
+    private struct ItemSchema: Encodable {
+        let type: String
+        let properties: [String: PrimitiveSchema]
+        let required: [String]
+    }
+
+    private struct PrimitiveSchema: Encodable {
+        let type: String
+    }
+
+    private struct TranslationInputPayload: Encodable {
+        let previous_context: [ContextItem]?
+        let items: [TranslationItem]
+    }
+
+    private struct ContextItem: Encodable {
+        let source: String
+        let translation: String
+    }
+
+    private struct TranslationPayload: Decodable {
+        let translations: [TranslationItem]
+    }
+
+    private struct TranslationItem: Codable {
+        let index: Int
+        let text: String
+    }
+
+    private struct GeminiGenerateContentResponse: Decodable {
+        let candidates: [Candidate]?
+        let promptFeedback: PromptFeedback?
+        let usageMetadata: UsageMetadata?
+    }
+
+    private struct Candidate: Decodable {
+        let content: Content?
+        let finishReason: String?
+    }
+
+    private struct PromptFeedback: Decodable {
+        let blockReason: String?
+    }
+
+    private struct UsageMetadata: Decodable {
+        let promptTokenCount: Int?
+        let candidatesTokenCount: Int?
+        let thoughtsTokenCount: Int?
+    }
+
+    private struct GeminiErrorResponse: Decodable {
+        let error: GeminiErrorDetail
+    }
+
+    private struct GeminiErrorDetail: Decodable {
+        let message: String
+    }
+}
