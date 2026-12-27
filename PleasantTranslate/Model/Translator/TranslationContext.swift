@@ -123,7 +123,8 @@ enum TranslationContextHelper {
             .components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.isEmpty }
 
-        if let last = tokens.last,
+        if tokens.count > 1,
+           let last = tokens.last,
            last.count == 2,
            isoLanguageCodes.contains(last.lowercased()) {
             tokens.removeLast()

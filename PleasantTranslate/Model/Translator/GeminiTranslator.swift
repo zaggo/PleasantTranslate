@@ -328,12 +328,6 @@ class GeminiTranslator: Translator {
 
     // MARK: - Service
     func translate(batch: TranslationBatch) async throws -> TranslationBatch {
-        var urlRequest = URLRequest(url: apiUrl)
-        urlRequest.httpMethod = "POST"
-        urlRequest.timeoutInterval = 600
-        urlRequest.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
-        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
         let inputPayload = TranslationInputPayload(
             previous_context: recentContext.isEmpty ? nil : recentContext,
             items: batch.map { TranslationItem(index: $0.index, text: $0.sentence.text) }

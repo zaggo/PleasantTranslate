@@ -100,6 +100,14 @@ class TranslationProcessor: Processor {
                 Task { await self.resetProcessor() }
             })
             .store(in: &bindings)
+
+        $detectedContext
+            .dropFirst()
+            .sink(receiveValue: { [weak self] _ in
+                guard let self, !self.isDetectingContext, self.contextMode == .auto else { return }
+                Task { await self.resetProcessor() }
+            })
+            .store(in: &bindings)
     }
     
     // MARK: - UI
@@ -228,8 +236,7 @@ class TranslationProcessor: Processor {
                 self.contextDetectionError = nil
             }
             do {
-                let sampleLines = Array(sentences.prefix(15)).map { $0.text }
-                let titleHint = TranslationContextHelper.cleanedTitleHint(from: document?.currentSourceUrl)
+                let (titleHint, sampleLines) = contextDetectionInput(from: sentences)
                 let detected = try await translator.detectTranslationContext(filename: titleHint, sampleLines: sampleLines)
                 let trimmed = detected.trimmingCharacters(in: .whitespacesAndNewlines)
                 await MainActor.run {
@@ -269,14 +276,14 @@ class TranslationProcessor: Processor {
 
             do {
                 let translator = try self.makeTranslator(for: document, progress: Progress())
-                let sampleLines: [String]
+                let sampleSentences: [Sentence]
                 if case .success(let input) = self.inputProvider?.cachedResult?.processingResult,
                    let sentences = input as? [Sentence] {
-                    sampleLines = Array(sentences.prefix(15)).map { $0.text }
+                    sampleSentences = sentences
                 } else {
-                    sampleLines = []
+                    sampleSentences = []
                 }
-                let titleHint = TranslationContextHelper.cleanedTitleHint(from: document.currentSourceUrl)
+                let (titleHint, sampleLines) = self.contextDetectionInput(from: sampleSentences)
                 let detected = try await translator.detectTranslationContext(filename: titleHint, sampleLines: sampleLines)
                 self.detectedContext = detected.trimmingCharacters(in: .whitespacesAndNewlines)
                 if self.contextMode == .auto {
@@ -287,6 +294,12 @@ class TranslationProcessor: Processor {
                 self.contextDetectionError = error.localizedDescription
             }
         }
+    }
+
+    private func contextDetectionInput(from sentences: [Sentence]) -> (titleHint: String?, sampleLines: [String]) {
+        let titleHint = TranslationContextHelper.cleanedTitleHint(from: document?.currentSourceUrl)
+        let sampleLines = Array(sentences.prefix(15)).map(\.text)
+        return (titleHint, sampleLines)
     }
 
     private func makeTranslator(for document: PleasantTranslateDocument, progress: Progress) throws -> any Translator {

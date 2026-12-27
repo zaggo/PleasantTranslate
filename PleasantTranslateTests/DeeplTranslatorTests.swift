@@ -261,4 +261,32 @@ final class DeeplTranslatorTests: XCTestCase {
         XCTAssertEqual(capturedBodies[0]["context"] as? String, "Comedy sitcom")
         XCTAssertEqual(capturedBodies[1]["context"] as? String, "Comedy sitcom\nHello.")
     }
+
+    func testTranslateOmitsContextWhenWhitespaceOnly() async throws {
+        var capturedBody: [String: Any]?
+        MockDeeplURLProtocol.requestHandler = { request in
+            let data = try XCTUnwrap(self.requestBodyData(from: request))
+            capturedBody = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+
+            let resp = try JSONSerialization.data(withJSONObject: [
+                "translations": [["text": "Hallo."]]
+            ])
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, resp)
+        }
+
+        let translator = try DeeplTranslator(
+            apiKey: "key:fx",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: Progress(totalUnitCount: 1),
+            maxTranslationsPerRequest: 10,
+            urlSession: mockSession
+        )
+        translator.translationContext = "  \n\t "
+
+        _ = try await translator.translate(sentences: makeSentences(["Hello."]))
+
+        XCTAssertNil(capturedBody?["context"])
+    }
 }

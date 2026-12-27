@@ -545,6 +545,47 @@ final class GeminiTranslatorTests: XCTestCase {
         XCTAssertTrue(systemText.contains("Dark Nordic noir thriller"))
     }
 
+    func testSystemInstructionOmitsContextWhenWhitespaceOnly() async throws {
+        var capturedBody: [String: Any]?
+
+        MockGeminiURLProtocol.requestHandler = { request in
+            if let bodyData = self.requestBodyData(from: request) {
+                capturedBody = try JSONSerialization.jsonObject(with: bodyData) as? [String: Any]
+            }
+            let responseData = try self.makeGeminiResponseData(
+                content: #"{"translations":[{"index":0,"text":"Hallo."}]}"#,
+                promptTokens: 100,
+                candidatesTokens: 12
+            )
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, responseData)
+        }
+
+        let translator = try GeminiTranslator(
+            apiKey: "test-gemini-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: Progress(totalUnitCount: 1),
+            model: "gemini-2.5-flash",
+            thinkingMode: .off,
+            maxTranslationsPerRequest: 1000,
+            urlSession: mockSession
+        )
+        translator.translationContext = "   \n  "
+
+        let sentences = makeSentences(["Hello."])
+        let batch = [
+            TranslationRequest(index: 0, sentence: sentences[0], originalCharacterCount: sentences[0].text.count)
+        ]
+        _ = try await translator.translate(batch: batch)
+
+        let systemInstruction = try XCTUnwrap(capturedBody?["systemInstruction"] as? [String: Any])
+        let parts = try XCTUnwrap(systemInstruction["parts"] as? [[String: Any]])
+        let systemText = try XCTUnwrap(parts.first?["text"] as? String)
+        XCTAssertFalse(systemText.contains("Film / Scene Context"))
+    }
+
     func testDetectTranslationContextReturnsTrimmedSummaryAndTracksUsage() async throws {
         var capturedBody: [String: Any]?
 

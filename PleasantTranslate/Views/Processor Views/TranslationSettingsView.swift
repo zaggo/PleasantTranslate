@@ -129,6 +129,11 @@ struct TranslationSettingsView: View {
                     .foregroundColor(.secondary)
             }
         }
+        .onChange(of: supportsAuto) { canAutoDetect in
+            if !canAutoDetect, processor.contextMode == .auto {
+                processor.contextMode = .off
+            }
+        }
     }
 
     private func formatUsageText(_ usage: TranslationUsageSummary, isEstimate: Bool) -> String {

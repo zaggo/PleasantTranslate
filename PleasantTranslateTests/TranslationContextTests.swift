@@ -35,6 +35,7 @@ private final class MockFailingAutoDetectTranslator: Translator {
 
     static var lastRecordedContext: String?
     static var detectCallCount = 0
+    static var simulatedResult: String?
 
     var glossary: [String: String]
     let progress: Progress
@@ -57,6 +58,9 @@ private final class MockFailingAutoDetectTranslator: Translator {
 
     func detectTranslationContext(filename: String?, sampleLines: [String]) async throws -> String {
         Self.detectCallCount += 1
+        if let simulatedResult = Self.simulatedResult {
+            return simulatedResult
+        }
         throw NSError(domain: "TestError", code: 1, userInfo: [NSLocalizedDescriptionKey: "Simulated detection failure"])
     }
 
@@ -81,6 +85,14 @@ final class TranslationContextTests: XCTestCase {
         XCTAssertNil(TranslationContextHelper.cleanedTitleHint(from: nil))
         let url = URL(fileURLWithPath: "/tmp/Casablanca (1942).srt")
         XCTAssertEqual(TranslationContextHelper.cleanedTitleHint(from: url), "Casablanca (1942)")
+        let twoLetterTitle = URL(fileURLWithPath: "/tmp/It.srt")
+        XCTAssertEqual(TranslationContextHelper.cleanedTitleHint(from: twoLetterTitle), "It")
+    }
+
+    func testDetectionPromptOmitsEmptyMetadata() {
+        let prompt = TranslationContextHelper.detectionPrompt(filename: "   ", sampleLines: ["", "  \n "])
+        XCTAssertFalse(prompt.contains("Filename:"))
+        XCTAssertFalse(prompt.contains("Opening lines:"))
     }
 
     func testGenreDescriptionsAreNonEmptyAndOffAutoCustomAreNil() {
@@ -173,6 +185,7 @@ final class TranslationContextTests: XCTestCase {
 
         document.translationService = MockFailingAutoDetectTranslator.self
         MockFailingAutoDetectTranslator.detectCallCount = 0
+        MockFailingAutoDetectTranslator.simulatedResult = nil
         MockFailingAutoDetectTranslator.lastRecordedContext = "non-nil-sentinel"
 
         let processor = TranslationProcessor(inputProvider: nil, document: document)
@@ -195,5 +208,53 @@ final class TranslationContextTests: XCTestCase {
 
         XCTAssertEqual(MockFailingAutoDetectTranslator.detectCallCount, 1)
         XCTAssertNil(MockFailingAutoDetectTranslator.lastRecordedContext)
+    }
+
+    func testResolveEffectiveContextUsesCachedDetectedContext() async throws {
+        let document = PleasantTranslateDocument()
+        let processor = TranslationProcessor(inputProvider: nil, document: document)
+        processor.contextMode = .auto
+        processor.detectedContext = "  1990s workplace comedy  "
+
+        MockFailingAutoDetectTranslator.detectCallCount = 0
+        MockFailingAutoDetectTranslator.simulatedResult = nil
+        let translator = try MockFailingAutoDetectTranslator(
+            apiKey: "",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: Progress()
+        )
+
+        let resolved = await processor.resolveEffectiveContext(using: translator, sentences: [])
+        XCTAssertEqual(resolved, "1990s workplace comedy")
+        XCTAssertEqual(MockFailingAutoDetectTranslator.detectCallCount, 0)
+    }
+
+    @MainActor
+    func testDetectContextNowPopulatesDetectedContext() async throws {
+        let document = PleasantTranslateDocument()
+        let originalService = document.translationService
+        defer {
+            document.translationService = originalService
+            MockFailingAutoDetectTranslator.simulatedResult = nil
+        }
+
+        document.translationService = MockFailingAutoDetectTranslator.self
+        MockFailingAutoDetectTranslator.detectCallCount = 0
+        MockFailingAutoDetectTranslator.simulatedResult = "  British period drama, formal register.  "
+
+        let processor = TranslationProcessor(inputProvider: nil, document: document)
+        processor.contextMode = .auto
+        processor.detectContextNow()
+
+        for _ in 0..<50 where processor.isDetectingContext {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        XCTAssertFalse(processor.isDetectingContext)
+        XCTAssertNil(processor.contextDetectionError)
+        XCTAssertEqual(processor.detectedContext, "British period drama, formal register.")
+        XCTAssertEqual(MockFailingAutoDetectTranslator.detectCallCount, 1)
     }
 }
