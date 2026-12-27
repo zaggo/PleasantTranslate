@@ -42,6 +42,12 @@ struct ProjectSettingsView: View {
                     TranslatorMenu(document: document)
                     Image(systemSymbol: .arrowDown)
                     TargetLanguageMenu(document: document)
+                    if hasCachedSupportEntry {
+                        Button("Re-check Language Support") {
+                            recheckLanguageSupport()
+                        }
+                        .padding(.top, 2)
+                    }
                 }
                 .controlSize(.small)
                 .padding()
@@ -67,8 +73,30 @@ struct ProjectSettingsView: View {
         .padding([.leading, .trailing])
     }
     
+    private var hasCachedSupportEntry: Bool {
+        supportStore.entry(
+            translator: document.translationService.identifier,
+            model: document.translationService.modelIdentifierForSupportCache,
+            source: document.sourceLanguage.twoLetterCode,
+            target: document.targetLanguage.twoLetterCode
+        ) != nil
+    }
+
+    private func recheckLanguageSupport() {
+        supportStore.clear(
+            translator: document.translationService.identifier,
+            model: document.translationService.modelIdentifierForSupportCache,
+            source: document.sourceLanguage.twoLetterCode,
+            target: document.targetLanguage.twoLetterCode
+        )
+        if let translationProcessor = document.processors.first(where: { $0 is TranslationProcessor }) as? TranslationProcessor {
+            Task { await translationProcessor.resetProcessor() }
+        }
+    }
+
     @AppStorage("expandedProjectSettings", store: .standard) var expandedSettings = false
     @ObservedObject var document: PleasantTranslateDocument
+    @ObservedObject private var supportStore = LanguagePairSupportStore.shared
 }
 
 #if DEBUG

@@ -28,14 +28,15 @@ struct SourceLanguageMenu: View {
     var body: some View {
         Menu {
             ForEach(document.explicitSourceLanguages) { option in
-                Button(option.displayName, action: {
+                Button(option.displayName + supportBadge(for: option.id), action: {
                     document.sourceLanguage = option.payload
                 })
             }
             if document.translationService.supportsFallbackSourceLanguages {
                 Divider()
                 ForEach(document.fallbackSourceLanguages) { option in
-                    Button("\(option.displayName) (Fallback)", action: {
+                    let baseLabel = String(localized: "\(option.displayName) (Generic)")
+                    Button(baseLabel + supportBadge(for: option.id), action: {
                         document.sourceLanguage = option.payload
                     })
                 }
@@ -45,8 +46,25 @@ struct SourceLanguageMenu: View {
                   systemSymbol: .mouth)
         }
     }
+
+    private func supportBadge(for sourceCode: String) -> String {
+        switch supportStore.status(
+            translator: document.translationService.identifier,
+            model: document.translationService.modelIdentifierForSupportCache,
+            source: sourceCode,
+            target: document.targetLanguage.twoLetterCode
+        ) {
+        case .supported:
+            return " ✓"
+        case .unsupported:
+            return " ✕"
+        case nil:
+            return ""
+        }
+    }
     
     @ObservedObject var document: PleasantTranslateDocument
+    @ObservedObject private var supportStore = LanguagePairSupportStore.shared
 }
 
 #if DEBUG

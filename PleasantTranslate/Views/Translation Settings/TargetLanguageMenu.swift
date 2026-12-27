@@ -28,7 +28,7 @@ struct TargetLanguageMenu: View {
     var body: some View {
         Menu {
             ForEach(document.availableTargetLanguages) { option in
-                Button(option.displayName, action: {
+                Button(option.displayName + supportBadge(for: option.id), action: {
                     document.targetLanguage = option.payload
                 })
             }
@@ -37,8 +37,25 @@ struct TargetLanguageMenu: View {
                   systemSymbol: .ear)
         }
     }
+
+    private func supportBadge(for targetCode: String) -> String {
+        switch supportStore.status(
+            translator: document.translationService.identifier,
+            model: document.translationService.modelIdentifierForSupportCache,
+            source: document.sourceLanguage.twoLetterCode,
+            target: targetCode
+        ) {
+        case .supported:
+            return " ✓"
+        case .unsupported:
+            return " ✕"
+        case nil:
+            return ""
+        }
+    }
     
     @ObservedObject var document: PleasantTranslateDocument
+    @ObservedObject private var supportStore = LanguagePairSupportStore.shared
 }
 
 #if DEBUG
