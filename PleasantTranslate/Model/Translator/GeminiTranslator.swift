@@ -60,7 +60,16 @@ enum GeminiThinkingMode: String, CaseIterable, Identifiable {
     }
 
     func thinkingLevel(for model: String) -> String? {
-        guard model.lowercased().hasPrefix("gemini-3") else { return nil }
+        let lower = model.lowercased()
+        if lower.hasPrefix("gemini-4") {
+            switch self {
+            case .auto: return nil
+            case .off, .low: return "LOW"
+            case .medium: return "MEDIUM"
+            case .high: return "HIGH"
+            }
+        }
+        guard lower.hasPrefix("gemini-3") else { return nil }
         switch self {
         case .auto: return nil
         case .off: return "MINIMAL"
@@ -167,6 +176,13 @@ class GeminiTranslator: Translator {
         ("gemini-2.0-flash", 0.10, 0.40)
     ]
 
+    static let defaultUrlSession: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 600
+        configuration.timeoutIntervalForResource = 1200
+        return URLSession(configuration: configuration)
+    }()
+
     // MARK: - Initialization
     required convenience init(apiKey: String,
                               sourceLanguage: String,
@@ -181,7 +197,7 @@ class GeminiTranslator: Translator {
                       model: Self.selectedModel,
                       thinkingMode: Self.selectedThinkingMode,
                       maxTranslationsPerRequest: Self.selectedBatchSize,
-                      urlSession: .shared)
+                      urlSession: Self.defaultUrlSession)
     }
 
     init(apiKey: String,
@@ -192,7 +208,7 @@ class GeminiTranslator: Translator {
          model: String = GeminiTranslator.selectedModel,
          thinkingMode: GeminiThinkingMode = GeminiTranslator.selectedThinkingMode,
          maxTranslationsPerRequest: Int = GeminiTranslator.selectedBatchSize,
-         urlSession: URLSession = .shared) throws {
+         urlSession: URLSession = GeminiTranslator.defaultUrlSession) throws {
         self.apiKey = apiKey
         self.sourceLanguage = Self.displayLanguageName(for: sourceLanguage)
         self.targetLanguage = Self.displayLanguageName(for: targetLanguage)
@@ -314,6 +330,7 @@ class GeminiTranslator: Translator {
     func translate(batch: TranslationBatch) async throws -> TranslationBatch {
         var urlRequest = URLRequest(url: apiUrl)
         urlRequest.httpMethod = "POST"
+        urlRequest.timeoutInterval = 600
         urlRequest.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
 

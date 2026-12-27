@@ -376,6 +376,23 @@ final class GeminiTranslatorTests: XCTestCase {
     }
 
     func testCalculateCostUSDAndEstimateUsage() {
+        let previousModel = UserDefaults.standard.object(forKey: GeminiTranslator.modelDefaultsKey)
+        let previousBatchSize = UserDefaults.standard.object(forKey: GeminiTranslator.batchSizeDefaultsKey)
+        defer {
+            if let previousModel {
+                UserDefaults.standard.set(previousModel, forKey: GeminiTranslator.modelDefaultsKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: GeminiTranslator.modelDefaultsKey)
+            }
+            if let previousBatchSize {
+                UserDefaults.standard.set(previousBatchSize, forKey: GeminiTranslator.batchSizeDefaultsKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: GeminiTranslator.batchSizeDefaultsKey)
+            }
+        }
+        UserDefaults.standard.set(GeminiTranslator.defaultModel, forKey: GeminiTranslator.modelDefaultsKey)
+        UserDefaults.standard.set(1000, forKey: GeminiTranslator.batchSizeDefaultsKey)
+
         let flashLite35Cost = GeminiTranslator.calculateCostUSD(model: "gemini-3.5-flash-lite", promptTokens: 1_000_000, completionTokens: 1_000_000)
         XCTAssertNotNil(flashLite35Cost)
         XCTAssertEqual(flashLite35Cost ?? 0, 2.80, accuracy: 0.001)
@@ -438,6 +455,49 @@ final class GeminiTranslatorTests: XCTestCase {
         XCTAssertEqual(capturedThinkingConfigs[2]["thinkingLevel"] as? String, "MEDIUM")
         XCTAssertEqual(capturedThinkingConfigs[3]["thinkingLevel"] as? String, "HIGH")
         XCTAssertTrue(capturedThinkingConfigs.allSatisfy { $0["thinkingBudget"] == nil })
+    }
+
+    func testGemini4NeonUsesThinkingLevelAndClampsOffToLow() async throws {
+        var capturedThinkingConfigs: [[String: Any]] = []
+        var capturedTimeout: TimeInterval?
+
+        MockGeminiURLProtocol.requestHandler = { request in
+            capturedTimeout = request.timeoutInterval
+            if let bodyData = self.requestBodyData(from: request),
+               let json = try JSONSerialization.jsonObject(with: bodyData) as? [String: Any],
+               let genConfig = json["generationConfig"] as? [String: Any],
+               let thinking = genConfig["thinkingConfig"] as? [String: Any] {
+                capturedThinkingConfigs.append(thinking)
+            }
+            let content = #"{"translations":[{"index":0,"text":"Hallo."}]}"#
+            let responseData = try self.makeGeminiResponseData(content: content)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, responseData)
+        }
+
+        for mode in [GeminiThinkingMode.off, .low, .medium, .high] {
+            let translator = try GeminiTranslator(
+                apiKey: "test-key",
+                sourceLanguage: "en",
+                targetLanguage: "de",
+                glossary: [:],
+                progress: Progress(totalUnitCount: 1),
+                model: "gemini-4-neon",
+                thinkingMode: mode,
+                maxTranslationsPerRequest: 1000,
+                urlSession: mockSession
+            )
+            _ = try await translator.translate(sentences: makeSentences(["Hello."]))
+        }
+
+        XCTAssertEqual(capturedThinkingConfigs.count, 4)
+        XCTAssertEqual(capturedThinkingConfigs[0]["thinkingLevel"] as? String, "LOW")
+        XCTAssertEqual(capturedThinkingConfigs[1]["thinkingLevel"] as? String, "LOW")
+        XCTAssertEqual(capturedThinkingConfigs[2]["thinkingLevel"] as? String, "MEDIUM")
+        XCTAssertEqual(capturedThinkingConfigs[3]["thinkingLevel"] as? String, "HIGH")
+        XCTAssertTrue(capturedThinkingConfigs.allSatisfy { $0["thinkingBudget"] == nil })
+        XCTAssertEqual(capturedTimeout, 600)
+        XCTAssertGreaterThanOrEqual(GeminiTranslator.defaultUrlSession.configuration.timeoutIntervalForRequest, 600)
     }
 
     func testSettingsViewIsNonNil() {
