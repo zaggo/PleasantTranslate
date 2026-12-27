@@ -27,10 +27,18 @@ import SwiftUI
 struct SourceLanguageMenu: View {
     var body: some View {
         Menu {
-            ForEach(document.availableSourceLanguages) { option in
+            ForEach(document.explicitSourceLanguages) { option in
                 Button(option.displayName, action: {
                     document.sourceLanguage = option.payload
                 })
+            }
+            if document.translationService.supportsFallbackSourceLanguages {
+                Divider()
+                ForEach(document.fallbackSourceLanguages) { option in
+                    Button("\(option.displayName) (Fallback)", action: {
+                        document.sourceLanguage = option.payload
+                    })
+                }
             }
         } label: {
             Label(document.sourceLanguage.displayName,

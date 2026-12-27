@@ -117,7 +117,7 @@ class PrewashProcessor: Processor, DisabledSubtitleIdsProvider, OptionalProcesso
             return .failure(ProcessorError.noDocument)
         }
         
-        let (processedSubtitles, changedIndexes) = document.sourceLanguageHandler.prewash(subtitles: originalSubtitles, disabledSubtitleIds: disabledSubtitleIds)
+        let (processedSubtitles, changedIndexes) = document.sourceLanguage.prewash(subtitles: originalSubtitles, disabledSubtitleIds: disabledSubtitleIds)
         
         await setChangedSubtitles(changedIndexes.map({ ChangedSubtitle(original: originalSubtitles[$0], processed: processedSubtitles[$0]) }))
 

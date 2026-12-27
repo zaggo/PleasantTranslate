@@ -86,8 +86,9 @@ class ImportProcessor: Processor {
     func resetSourceFileUrl(_ url: URL) {
         let languageKey = url.deletingPathExtension().pathExtension
         if !languageKey.isEmpty,
-           let handlerType = document?.sourceLanguageHandler(for: languageKey) {
-            document?.sourceLanguage = handlerType
+           let handler = document?.sourceLanguageHandler(for: languageKey),
+           !handler.isFallback || (document?.translationService.supportsFallbackSourceLanguages ?? false) {
+            document?.sourceLanguage = handler
         }
         sourceFileUrl = url
         rawSubtitles = nil

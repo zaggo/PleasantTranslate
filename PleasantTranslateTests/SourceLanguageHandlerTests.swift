@@ -111,4 +111,33 @@ final class SourceLanguageHandlerTests: XCTestCase {
         XCTAssertTrue(languages.contains(.japanese))
     }
 
+    func testDocumentResolvesExplicitAndFallbackSourceLanguages() {
+        let document = PleasantTranslateDocument()
+
+        let deHandler = document.sourceLanguageHandler(for: "de")
+        XCTAssertNotNil(deHandler)
+        XCTAssertTrue(deHandler is GermanSourceLanguageHandler)
+        XCTAssertFalse(deHandler?.isFallback ?? true)
+
+        let esHandler = document.sourceLanguageHandler(for: "es")
+        XCTAssertNotNil(esHandler)
+        XCTAssertTrue(esHandler is GenericSourceLanguageHandler)
+        XCTAssertTrue(esHandler?.isFallback ?? false)
+        XCTAssertEqual(esHandler?.twoLetterCode, "es")
+
+        XCTAssertNil(document.sourceLanguageHandler(for: "und"))
+        XCTAssertNil(document.sourceLanguageHandler(for: "invalid_xyz"))
+    }
+
+    func testSwitchingToLLMTranslatorResetsFallbackLanguage() {
+        let document = PleasantTranslateDocument()
+        document.translationService = DeeplTranslator.self
+        document.sourceLanguage = GenericSourceLanguageHandler(language: .spanish)
+        XCTAssertTrue(document.sourceLanguage.isFallback)
+
+        document.translationService = OpenAiTranslator.self
+        XCTAssertTrue(document.sourceLanguage is EnglishSourceLanguageHandler)
+        XCTAssertFalse(document.sourceLanguage.isFallback)
+    }
+
 }

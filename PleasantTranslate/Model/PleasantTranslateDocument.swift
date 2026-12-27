@@ -24,18 +24,19 @@
 
 import SwiftUI
 import UniformTypeIdentifiers
+import NaturalLanguage
 import os
 import Combine
 
 class PleasantTranslateDocument: FileDocument, ObservableObject {
     // MARK: - Initialization
     required init() {
-        self.sourceLanguage = sourceLanguageHandlers
-            .first(where: { $0.twoLetterCode == Self.lastSourceLanguage }) ?? EnglishSourceLanguageHandler.self
+        let initialTranslationService = translators
+            .first(where: { $0.identifier == Self.lastTranslationService }) ?? DeeplTranslator.self
+        self.translationService = initialTranslationService
         self.targetLanguage = targetLanguageHandlers
             .first(where: { $0.twoLetterCode == Self.lastTargetLanguage }) ?? JapaneseTargetLanguageHandler.self
-        self.translationService = translators
-            .first(where: { $0.identifier == Self.lastTranslationService }) ?? DeeplTranslator.self
+        self.sourceLanguage = EnglishSourceLanguageHandler()
 
         selectedProcessorId = .none
         
@@ -47,6 +48,10 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
             processors.append(processor)
         }
         self.processors = processors
+        if let resolved = sourceLanguageHandler(for: Self.lastSourceLanguage),
+           !resolved.isFallback || initialTranslationService.supportsFallbackSourceLanguages {
+            self.sourceLanguage = resolved
+        }
         addBindings()
         logger.info("Document initialized with \(self.processors.count) processors")
     }
@@ -59,12 +64,12 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
         let decoder = JSONDecoder()
         let dto = try decoder.decode(PleasantTranslateDocumentDTO.self, from: data)
         
-        self.sourceLanguage = sourceLanguageHandlers
-            .first(where: { $0.twoLetterCode == dto.sourceLanguage }) ?? EnglishSourceLanguageHandler.self
+        let initialTranslationService = translators
+            .first(where: { $0.identifier == dto.translationService }) ?? DeeplTranslator.self
+        self.translationService = initialTranslationService
         self.targetLanguage = targetLanguageHandlers
             .first(where: { $0.twoLetterCode == dto.targetLanguage }) ?? JapaneseTargetLanguageHandler.self
-        self.translationService = translators
-            .first(where: { $0.identifier == dto.translationService }) ?? DeeplTranslator.self
+        self.sourceLanguage = EnglishSourceLanguageHandler()
                 
         selectedProcessorId = .none
         
@@ -83,6 +88,10 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
             }
         }
         self.processors = processors
+        if let resolved = sourceLanguageHandler(for: dto.sourceLanguage),
+           !resolved.isFallback || initialTranslationService.supportsFallbackSourceLanguages {
+            self.sourceLanguage = resolved
+        }
         addBindings()
         logger.info("Document loaded with \(self.processors.count) processors")
     }
@@ -108,11 +117,16 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
     }
     
     // MARK: - API
-    func sourceLanguageHandler(for twoLetterCode: LanguageTwoLetterCode) -> (any SourceLanguageHandler.Type)? {
-        return sourceLanguageHandlers.first(where: { $0.twoLetterCode == twoLetterCode })
+    func sourceLanguageHandler(for twoLetterCode: LanguageTwoLetterCode) -> (any SourceLanguageHandler)? {
+        if let handlerType = sourceLanguageHandlers.first(where: { $0.twoLetterCode == twoLetterCode }) {
+            return handlerType.init()
+        }
+        if let nlLanguage = NLLanguage.allSupportedLanguages.first(where: { $0.rawValue == twoLetterCode }) {
+            return GenericSourceLanguageHandler(language: nlLanguage)
+        }
+        return nil
     }
     
-    var sourceLanguageHandler: any SourceLanguageHandler { sourceLanguage.init() }
     var targetLanguageHandler: any TargetLanguageHandler { targetLanguage.init() }
 
     var currentSourceUrl: URL? {
@@ -121,10 +135,24 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
     }
     
     // MARK: - ViewModel
-    lazy var availableSourceLanguages: [DisplayableOption] = {
-        sourceLanguageHandlers.map({ DisplayableOption(displayName: $0.displayName,
-                                                       id: $0.twoLetterCode,
-                                                       payload: $0)  })
+    lazy var explicitSourceLanguages: [DisplayableOption<LanguageTwoLetterCode, any SourceLanguageHandler>] = {
+        sourceLanguageHandlers.map {
+            let handler = $0.init()
+            return DisplayableOption(displayName: handler.displayName,
+                                     id: handler.twoLetterCode,
+                                     payload: handler)
+        }
+    }()
+
+    lazy var fallbackSourceLanguages: [DisplayableOption<LanguageTwoLetterCode, any SourceLanguageHandler>] = {
+        let explicitCodes = Set(sourceLanguageHandlers.map { $0.twoLetterCode })
+        return NLLanguage.allSupportedLanguages
+            .filter { !explicitCodes.contains($0.rawValue) }
+            .map { GenericSourceLanguageHandler(language: $0) }
+            .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+            .map { DisplayableOption(displayName: $0.displayName,
+                                     id: $0.twoLetterCode,
+                                     payload: $0) }
     }()
 
     lazy var availableTargetLanguages: [DisplayableOption] = {
@@ -140,14 +168,19 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
     }()
 
     // MARK: - Publishers
-    @Published var sourceLanguage: any SourceLanguageHandler.Type {
+    @Published var sourceLanguage: any SourceLanguageHandler {
         didSet { Self.lastSourceLanguage = sourceLanguage.twoLetterCode }
     }
     @Published var targetLanguage: any TargetLanguageHandler.Type {
         didSet { Self.lastTargetLanguage = targetLanguage.twoLetterCode }
     }
     @Published var translationService: any Translator.Type {
-        didSet { Self.lastTranslationService = translationService.identifier }
+        didSet {
+            Self.lastTranslationService = translationService.identifier
+            if !translationService.supportsFallbackSourceLanguages && sourceLanguage.isFallback {
+                sourceLanguage = EnglishSourceLanguageHandler()
+            }
+        }
     }
     
     @Published var selectedProcessorId: ProcessorSelection

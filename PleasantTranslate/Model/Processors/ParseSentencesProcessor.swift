@@ -68,7 +68,7 @@ class ParseSentencesProcessor: Processor {
         let startEllipsisRegEx = /^[…\.]+\s*(.+)$/
         let endEllipsisRegEx = /^(.+)\s*(…|\.{3})$/
 
-        tokenizer.setLanguage(document.sourceLanguageHandler.naturalLanguage)
+        tokenizer.setLanguage(document.sourceLanguage.naturalLanguage)
 
         var sentences: [Sentence] = []
         var subtitleIndex = 0

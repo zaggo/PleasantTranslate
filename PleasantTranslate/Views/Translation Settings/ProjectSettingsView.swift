@@ -32,6 +32,12 @@ struct ProjectSettingsView: View {
             content: {
                 VStack {
                     SourceLanguageMenu(document: document)
+                    if document.sourceLanguage.isFallback {
+                        Text("Fallback language — backend support is verified before translation.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
                     Image(systemSymbol: .arrowDown)
                     TranslatorMenu(document: document)
                     Image(systemSymbol: .arrowDown)
