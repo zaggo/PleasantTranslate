@@ -91,10 +91,12 @@ class MergeProcessor: Processor, OptionalProcessor {
             return .failure(ProcessorError.wrongInputFormat)
         }
 
-        var processedSubtitles: [Subtitle] = []
-        for (translated, original) in zip(translatedSubtitles, originalSubtitles) {
-            let merged = translated.copyByReplacing(lines: translated.lines + original.lines)
-            processedSubtitles.append(merged)
+        let originalsById = Dictionary(originalSubtitles.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let processedSubtitles = translatedSubtitles.map { translated in
+            if let original = originalsById[translated.id] {
+                return translated.copyByReplacing(lines: translated.lines + original.lines)
+            }
+            return translated
         }
         
         await setProcessedSubtitlesCount(processedSubtitles.count)

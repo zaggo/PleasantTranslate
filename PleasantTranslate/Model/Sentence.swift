@@ -159,7 +159,7 @@ struct Sentence: Identifiable {
     let sources: [SentenceSource]
     
     // MARK: - Constants
-    lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: String(describing: Self.self))
+    lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pleasantsoftware.PleasantTranslate", category: String(describing: Self.self))
 
     // MARK: - Helper
     struct Extras: OptionSet {

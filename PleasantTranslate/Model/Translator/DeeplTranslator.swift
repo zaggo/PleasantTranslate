@@ -50,20 +50,35 @@ class DeeplTranslator: Translator {
 
     // MARK: - Service
     func translate(batch: TranslationBatch) async throws -> TranslationBatch {
-        var queryItems = [URLQueryItem]()
-        queryItems.append(URLQueryItem(name: "target_lang", value: targetLanguage.uppercased()))
-        queryItems.append(URLQueryItem(name: "source_lang", value: sourceLanguage.uppercased()))
-        for request in batch {
-            queryItems.append(URLQueryItem(name: "text", value: request.sentence.text))
+//        var queryItems = [URLQueryItem]()
+//        queryItems.append(URLQueryItem(name: "target_lang", value: targetLanguage.uppercased()))
+//        queryItems.append(URLQueryItem(name: "source_lang", value: sourceLanguage.uppercased()))
+//        for request in batch {
+//            queryItems.append(URLQueryItem(name: "text", value: request.sentence.text))
+//        }
+        
+        struct DeepLBody: Encodable {
+            let text: [String]
+            let source_lang: String
+            let target_lang: String
+            let split_sentences: String
         }
+        
+        let body = DeepLBody(
+            text: batch.map { $0.sentence.text },
+            source_lang: sourceLanguage.uppercased(),
+            target_lang: targetLanguage.uppercased(),
+            split_sentences: "0")
         
         var urlRequest = URLRequest(url: apiUrl)
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("DeepL-Auth-Key \(apiKey)", forHTTPHeaderField: "Authorization")
-        urlRequest.setFormURLEncoded(queryItems)
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        //urlRequest.setFormURLEncoded(queryItems)
+        let payload = try JSONEncoder().encode(body)
+        urlRequest.httpBody = payload
         
-        logger.debug("\(urlRequest.curlString())")
-        
+        try await Task.sleep(for: .milliseconds(300))
         let (data, response) = try await URLSession.shared.data(for: urlRequest)
         
         guard let response = response as? HTTPURLResponse else {
@@ -87,6 +102,7 @@ class DeeplTranslator: Translator {
         
     }
 
+    
     // MARK: - iVars
     private let apiUrl: URL
     private let apiKey: String
@@ -100,9 +116,11 @@ class DeeplTranslator: Translator {
 
     // MARK: - Constants
     private let apiURLString = "https://api-free.deepl.com/v2/translate"
-    let maxTranslationsPerRequest = 25
-    
-    lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: String(describing: Self.self))
+    let maxTranslationsPerRequest = 500
+    let executeParallelRequests = true
+    static let needsApiKey = true
+
+    lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pleasantsoftware.PleasantTranslate", category: String(describing: Self.self))
 
     // MARK: - Helpers
     

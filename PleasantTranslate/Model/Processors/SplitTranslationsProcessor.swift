@@ -119,7 +119,7 @@ class SplitTranslationsProcessor: Processor {
         
         let targetLanguageHandler = document.targetLanguageHandler
         
-        var translatedSubtitles: [Subtitle] = []
+        var translatedSubtitlesByIndex: [Int: Subtitle] = [:]
         
         for sentence in translatedSentences {
             let lineSplits = sentence.calculateSplits(subtitles: originalSubtitles,
@@ -129,15 +129,13 @@ class SplitTranslationsProcessor: Processor {
             var isMoreThan2Lines = false
             var lineOffset = 0
             for lineSplit in lineSplits {
-                let originalSubtitle = originalSubtitles[lineSplit.subtitleIndex]
-                
-                let isEntryExisting = translatedSubtitles.indices.contains(lineSplit.subtitleIndex)
+                guard originalSubtitles.indices.contains(lineSplit.subtitleIndex) else { continue }
                 var translatedSubtitle: Subtitle
-                if isEntryExisting {
-                    translatedSubtitle = translatedSubtitles[lineSplit.subtitleIndex]
+                if let existing = translatedSubtitlesByIndex[lineSplit.subtitleIndex] {
+                    translatedSubtitle = existing
                 } else {
                     lineOffset = 0
-                    translatedSubtitle = originalSubtitle.copyByReplacing(lines: [])
+                    translatedSubtitle = originalSubtitles[lineSplit.subtitleIndex].copyByReplacing(lines: [])
                 }
                 
                 var isLineExisting = translatedSubtitle.lines.indices.contains(lineSplit.lineIndex+lineOffset)
@@ -167,11 +165,7 @@ class SplitTranslationsProcessor: Processor {
                 if translatedSubtitle.lines.count > 2 {
                     isMoreThan2Lines = true
                 }
-                if isEntryExisting {
-                    translatedSubtitles[lineSplit.subtitleIndex] = translatedSubtitle
-                } else {
-                    translatedSubtitles.append(translatedSubtitle)
-                }
+                translatedSubtitlesByIndex[lineSplit.subtitleIndex] = translatedSubtitle
                 
                 if isVirtualSplit {
                     lineOffset += 1
@@ -186,8 +180,11 @@ class SplitTranslationsProcessor: Processor {
             }
         }
         
+        let translatedSubtitles = translatedSubtitlesByIndex.keys.sorted().compactMap { translatedSubtitlesByIndex[$0] }
+        
         await MainActor.run {
-            self.numberOfSubtitles = self.translatedSubtitles.count
+            self.translatedSubtitles = translatedSubtitles
+            self.numberOfSubtitles = translatedSubtitles.count
             self.originalSubtitles = originalSubtitles
             self.translatedSentences = translatedSentences
         }

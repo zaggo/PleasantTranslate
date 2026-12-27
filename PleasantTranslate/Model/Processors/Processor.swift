@@ -52,7 +52,7 @@ class Processor: ObservableObject, Codable, Identifiable {
     func addBindings() {
         // Update `processState` according to `cachedResult` changes
         Publishers.CombineLatest($cachedResult, $isProcessing)
-            .map({ cachedResult, isProcessing in
+            .map({ [weak self] cachedResult, isProcessing in
                 guard !isProcessing else { return .processing }
                 if let cachedResult {
                     switch cachedResult.processingResult {
@@ -62,7 +62,7 @@ class Processor: ObservableObject, Codable, Identifiable {
                         return .processed
                     }
                 } else {
-                    if case .success = self.inputProvider?.cachedResult?.processingResult {
+                    if case .success = self?.inputProvider?.cachedResult?.processingResult {
                         return .readyToProcess
                     } else {
                         return .waitingForInput
@@ -136,7 +136,27 @@ class Processor: ObservableObject, Codable, Identifiable {
 
     @discardableResult
     private func process(ifOutdated version: Int?) async -> VersionedProcessingResult {
-        
+        let task = await currentOrStartProcessingTask(ifOutdated: version)
+        return await task.value
+    }
+
+    @MainActor
+    private func currentOrStartProcessingTask(ifOutdated version: Int?) -> Task<VersionedProcessingResult, Never> {
+        if let activeProcessingTask {
+            return activeProcessingTask
+        }
+        let task = Task {
+            let result = await self.executeProcess(ifOutdated: version)
+            await MainActor.run {
+                self.activeProcessingTask = nil
+            }
+            return result
+        }
+        self.activeProcessingTask = task
+        return task
+    }
+
+    private func executeProcess(ifOutdated version: Int?) async -> VersionedProcessingResult {
         // Check if we can reuse the last processed result
         if let cachedResult, version == cachedResult.version {
             logger.debug("Recycle result: \(self)")
@@ -251,6 +271,7 @@ class Processor: ObservableObject, Codable, Identifiable {
         didSet { addBindings(for: inputProvider) }
     }
     private var inputProviderBindings: [AnyCancellable] = []
+    private var activeProcessingTask: Task<VersionedProcessingResult, Never>?
     
     // MARK: - Constants
     static var id: ProcessorId { String(describing: self) }
@@ -259,7 +280,7 @@ class Processor: ObservableObject, Codable, Identifiable {
         case isUIExpanded
     }
 
-    lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: String(describing: Self.self))
+    lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pleasantsoftware.PleasantTranslate", category: String(describing: Self.self))
 }
 
 // MARK: - CustomStringConvertible

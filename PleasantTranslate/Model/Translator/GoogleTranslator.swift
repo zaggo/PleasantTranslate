@@ -47,7 +47,6 @@ class GoogleTranslator: Translator {
         var result = TranslationBatch()
         for request in batch {
             var queryItems = [URLQueryItem]()
-            queryItems.append(URLQueryItem(name: "key", value: apiKey))
             queryItems.append(URLQueryItem(name: "q", value: request.sentence.text))
             queryItems.append(URLQueryItem(name: "target", value: targetLanguage))
             queryItems.append(URLQueryItem(name: "source", value: sourceLanguage))
@@ -61,8 +60,7 @@ class GoogleTranslator: Translator {
             
             var urlRequest = URLRequest(url: url)
             urlRequest.httpMethod = "POST"
-            
-            logger.debug("\(urlRequest.curlString())")
+            urlRequest.setValue(apiKey, forHTTPHeaderField: "X-goog-api-key")
             
             let (data, response) = try await URLSession.shared.data(for: urlRequest)
             
@@ -121,6 +119,8 @@ class GoogleTranslator: Translator {
     private let apiURLString = "https://translation.googleapis.com/language/translate/v2"
     
     let maxTranslationsPerRequest = 25
-    
-    lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: String(describing: Self.self))
+    let executeParallelRequests = true
+    static let needsApiKey = true
+
+    lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pleasantsoftware.PleasantTranslate", category: String(describing: Self.self))
 }

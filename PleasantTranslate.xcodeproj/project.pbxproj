@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E224BDAD2EAD433E00D8D6DA /* FoundationModelsTranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = E224BDAC2EAD433E00D8D6DA /* FoundationModelsTranslator.swift */; };
 		E24DE5CC29B925F200966EE4 /* SplitTranslationProcessorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E24DE5CB29B925F200966EE4 /* SplitTranslationProcessorTests.swift */; };
 		E25216BD2B41FE6900C294B0 /* TimeshiftProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E25216BC2B41FE6900C294B0 /* TimeshiftProcessor.swift */; };
 		E25216BF2B41FEF500C294B0 /* TimeshiftSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E25216BE2B41FEF500C294B0 /* TimeshiftSettingsView.swift */; };
@@ -73,6 +74,7 @@
 		E2B3FBB92972FE4B00722217 /* FocusedValues+PleasantTranslate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2B3FBB82972FE4B00722217 /* FocusedValues+PleasantTranslate.swift */; };
 		E2B3FBBB2972FEB600722217 /* ApiKeyManagementViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2B3FBBA2972FEB600722217 /* ApiKeyManagementViewModel.swift */; };
 		E2B3FBBD297302C400722217 /* ApiKeyManagementViewModel+SampleData.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2B3FBBC297302C400722217 /* ApiKeyManagementViewModel+SampleData.swift */; };
+		E2DD94F62CC534520023D1EA /* OpenAiTranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DD94F52CC534520023D1EA /* OpenAiTranslator.swift */; };
 		E2DF814E29624D6D00B9483E /* PleasantTranslateApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DF814D29624D6D00B9483E /* PleasantTranslateApp.swift */; };
 		E2DF815029624D6D00B9483E /* PleasantTranslateDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DF814F29624D6D00B9483E /* PleasantTranslateDocument.swift */; };
 		E2DF815229624D6D00B9483E /* DocumentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DF815129624D6D00B9483E /* DocumentView.swift */; };
@@ -136,6 +138,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		E224BDAC2EAD433E00D8D6DA /* FoundationModelsTranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoundationModelsTranslator.swift; sourceTree = "<group>"; };
 		E24DE5CB29B925F200966EE4 /* SplitTranslationProcessorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitTranslationProcessorTests.swift; sourceTree = "<group>"; };
 		E25216BC2B41FE6900C294B0 /* TimeshiftProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeshiftProcessor.swift; sourceTree = "<group>"; };
 		E25216BE2B41FEF500C294B0 /* TimeshiftSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeshiftSettingsView.swift; sourceTree = "<group>"; };
@@ -201,6 +204,7 @@
 		E2B3FBB82972FE4B00722217 /* FocusedValues+PleasantTranslate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FocusedValues+PleasantTranslate.swift"; sourceTree = "<group>"; };
 		E2B3FBBA2972FEB600722217 /* ApiKeyManagementViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApiKeyManagementViewModel.swift; sourceTree = "<group>"; };
 		E2B3FBBC297302C400722217 /* ApiKeyManagementViewModel+SampleData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ApiKeyManagementViewModel+SampleData.swift"; sourceTree = "<group>"; };
+		E2DD94F52CC534520023D1EA /* OpenAiTranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAiTranslator.swift; sourceTree = "<group>"; };
 		E2DF814A29624D6D00B9483E /* PleasantTranslate.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PleasantTranslate.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E2DF814D29624D6D00B9483E /* PleasantTranslateApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PleasantTranslateApp.swift; sourceTree = "<group>"; };
 		E2DF814F29624D6D00B9483E /* PleasantTranslateDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PleasantTranslateDocument.swift; sourceTree = "<group>"; };
@@ -481,7 +485,9 @@
 			children = (
 				E2DF81AA296488CA00B9483E /* Translator.swift */,
 				E2DF81AB296488CA00B9483E /* DeeplTranslator.swift */,
+				E2DD94F52CC534520023D1EA /* OpenAiTranslator.swift */,
 				E2DF81A9296488CA00B9483E /* GoogleTranslator.swift */,
+				E224BDAC2EAD433E00D8D6DA /* FoundationModelsTranslator.swift */,
 			);
 			path = Translator;
 			sourceTree = "<group>";
@@ -689,6 +695,7 @@
 				E2DF81852964714700B9483E /* UTType+FileIdentifiers.swift in Sources */,
 				E2DF81F62965BF8800B9483E /* TargetLanguageMenu.swift in Sources */,
 				E2DF82082965EBF000B9483E /* ParserProcessor+SampleData.swift in Sources */,
+				E2DD94F62CC534520023D1EA /* OpenAiTranslator.swift in Sources */,
 				E2ADE0B8296AE1C200851A01 /* DisabledSubtitleIdsProvider.swift in Sources */,
 				E2ADE0512966553700851A01 /* DecoratedTextView.swift in Sources */,
 				E2DF81EA2965A5F500B9483E /* SafeDecoding.swift in Sources */,
@@ -733,6 +740,7 @@
 				E2DF81F22965BF6000B9483E /* ProjectSettingsView.swift in Sources */,
 				E2ADE081296846F900851A01 /* SubtitleTimecode+SampleData.swift in Sources */,
 				E2DF81E82965A31500B9483E /* ProcessorError.swift in Sources */,
+				E224BDAD2EAD433E00D8D6DA /* FoundationModelsTranslator.swift in Sources */,
 				E2ADE05B2966ED8A00851A01 /* ChangedSubtitle+SampleData.swift in Sources */,
 				E25216BF2B41FEF500C294B0 /* TimeshiftSettingsView.swift in Sources */,
 				E2DF81F82965BF8800B9483E /* SourceLanguageMenu.swift in Sources */,

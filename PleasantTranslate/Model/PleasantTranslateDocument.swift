@@ -182,10 +182,22 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
         ExportProcessor.self
     ]
 
-    private let translators: [any Translator.Type] = [
-        GoogleTranslator.self,
-        DeeplTranslator.self,
-    ]
+    private let translators: [any Translator.Type] = {
+        if #available(macOS 26.0, *) {
+            [
+                GoogleTranslator.self,
+                DeeplTranslator.self,
+                OpenAiTranslator.self,
+                FoundationModelsTranslator.self
+            ]
+        } else {
+            [
+                GoogleTranslator.self,
+                DeeplTranslator.self,
+                OpenAiTranslator.self,
+            ]
+        }
+    }()
     
     private let sourceLanguageHandlers: [any SourceLanguageHandler.Type] = [
         EnglishSourceLanguageHandler.self,
@@ -206,5 +218,5 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
         case processorId(ProcessorId)
     }
 
-    lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: String(describing: Self.self))
+    lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pleasantsoftware.PleasantTranslate", category: String(describing: Self.self))
 }

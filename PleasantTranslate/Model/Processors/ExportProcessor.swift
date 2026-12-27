@@ -126,24 +126,22 @@ class ExportProcessor: Processor {
             switch processResult {
             case .success(let result):
                 guard let string = result as? String else {
-                    Task { await MainActor.run { writtenState = .failure(SaveSrtProcessor.invalidOutputFormat) } }
-                    writtenState = .failure(SaveSrtProcessor.invalidOutputFormat)
+                    Task { @MainActor in writtenState = .failure(SaveSrtProcessor.invalidOutputFormat) }
                     logger.error("Result is no String")
                     return
                 }
                 guard let saveUrl = targetUrl else {
-                    Task { await MainActor.run { writtenState = .failure(SaveSrtProcessor.noOutputUrl) } }
-                    
+                    Task { @MainActor in writtenState = .failure(SaveSrtProcessor.noOutputUrl) }
                     logger.error("No SaveUrl")
                     return
                 }
                 do {
-                    try string.write(to: saveUrl, atomically: false, encoding: .utf8)
+                    try string.write(to: saveUrl, atomically: true, encoding: .utf8)
                     logger.debug("Did Save to \(saveUrl)")
-                    Task { await MainActor.run { writtenState = .success(()) } }
+                    Task { @MainActor in writtenState = .success(()) }
                 } catch {
                     logger.error("Error: \(error)")
-                    Task { await MainActor.run { writtenState = .failure(error) } }
+                    Task { @MainActor in writtenState = .failure(error) }
                 }
             case .failure(let error):
                 logger.error("Error: \(error)")

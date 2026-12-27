@@ -58,8 +58,9 @@ extension NSOpenPanel {
         case .OK:
             if let url = panel.url {
                 completion(.success(url))
+            } else {
+                completion(.failure(NSError(domain: "", code: 0, userInfo: [NSLocalizedDescriptionKey: "Failed to get save location"])))
             }
-            fallthrough
         default:
             completion(.failure(NSError(domain: "", code: 0, userInfo: [NSLocalizedDescriptionKey: "Failed to get save location"])))
         }

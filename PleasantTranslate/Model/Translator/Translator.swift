@@ -44,7 +44,9 @@ protocol Translator: AnyObject, Identifiable {
     var progress: Progress { get }
     var logger: Logger { get }
     
+    static var needsApiKey: Bool { get }
     var maxTranslationsPerRequest: Int { get }
+    var executeParallelRequests: Bool { get }
 }
 
 // MARK: Identifiable Protocol
@@ -76,27 +78,41 @@ extension Translator {
                 }
             }
         }
-        translationBatches.append(translationBatch)
-        translationBatch.removeAll()
+        if !translationBatch.isEmpty {
+            translationBatches.append(translationBatch)
+            translationBatch.removeAll()
+        }
         
         if progress.isCancelled {  throw TranslatorError.translationCancelled }
-        
-        let translatedRequests = try await withThrowingTaskGroup(of: TranslationBatch.self) { group -> TranslationBatch in
-            guard translationBatches.reduce(0, { $0 + $1.count }) > 0 else { return [] }
-            for batch in translationBatches {
-                group.addTask { try await self.translate(batch: batch) }
+        var translatedRequests = TranslationBatch()
+        if executeParallelRequests {
+            translatedRequests = try await withThrowingTaskGroup(of: TranslationBatch.self) { group -> TranslationBatch in
+                guard translationBatches.reduce(0, { $0 + $1.count }) > 0 else { return [] }
+                for batch in translationBatches {
+                    group.addTask { try await self.translate(batch: batch) }
+                }
+                
+                var translatedRequests = TranslationBatch()
+                for try await translatedBatch in group {
+                    translatedRequests.append(contentsOf: translatedBatch)
+                    self.progress.completedUnitCount += Int64(translatedBatch.count)
+                    logger.debug("Update progess completion \(self.progress.completedUnitCount) by \(translatedBatch.count)")
+                    if progress.isCancelled {
+                        throw TranslatorError.translationCancelled
+                    }
+                }
+                return translatedRequests
             }
-            
-            var translatedRequests = TranslationBatch()
-            for try await translatedBatch in group {
-                translatedRequests.append(contentsOf: translatedBatch)
+        } else {
+            for batch in translationBatches {
+                let translatedBatch = try await self.translate(batch: batch)
+                translatedRequests.append(contentsOf:  translatedBatch)
                 self.progress.completedUnitCount += Int64(translatedBatch.count)
                 logger.debug("Update progess completion \(self.progress.completedUnitCount) by \(translatedBatch.count)")
                 if progress.isCancelled {
                     throw TranslatorError.translationCancelled
                 }
             }
-            return translatedRequests
         }
 
         let allTranslations = glosarTranslations + translatedRequests
@@ -115,6 +131,18 @@ enum TranslatorError: Error {
     case invalidHTTPStatus(Int)
     case noTranslation
     case translationCancelled
+    case translationIssue(String)
+    
+    var localizedDescription: String {
+        switch self {
+        case .cannotComposeUrl: "cannotComposeUrl"
+        case .invalidHTTPResponse: "invalidHTTPResponse"
+        case let .invalidHTTPStatus(status): "invalidHTTPStatus: \(status)"
+        case .noTranslation: "noTranslation"
+        case .translationCancelled: "translationCancelled"
+        case let .translationIssue(issue): "translationIssue: \(issue)"
+        }
+    }
 }
 
 // MARK: - Helper

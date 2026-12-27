@@ -99,11 +99,18 @@ class ParserProcessor: Processor {
         
         for issue in issues {
             guard let start = issue.lineRange.first,
-                  let end = issue.lineRange.last else {
+                  let end = issue.lineRange.last,
+                  !lines.isEmpty else {
                 await addIssue(issue)
                 continue
             }
-            let except = lines[max(0, start-5)...min(end+5, lines.count)].joined(separator: "\n")
+            let lower = max(0, start - 5)
+            let upper = min(end + 5, lines.count - 1)
+            guard lower <= upper else {
+                await addIssue(issue)
+                continue
+            }
+            let except = lines[lower...upper].joined(separator: "\n")
             await addIssue(Issue(lineRange: issue.lineRange, reason: issue.reason, sourceText: except))
         }
         await setNumberOfSubtitles(subtitles.count)

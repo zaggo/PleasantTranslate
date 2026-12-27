@@ -58,7 +58,7 @@ struct ApiKey: Codable, Identifiable {
     var name: String
 }
 
-struct ApiKeyStorage {
+final class ApiKeyStorage {
     // MARK: - Initialization
     static let shared = ApiKeyStorage()
     private init() {
@@ -71,10 +71,14 @@ struct ApiKeyStorage {
     
     // MARK: - API
     func apiKeys(for serviceIdentifier: TranslatorIdentifier) -> [ApiKey] {
-        allApiKeys.filter({ $0.serviceIdentifier == serviceIdentifier})
+        lock.lock()
+        defer { lock.unlock() }
+        return allApiKeys.filter({ $0.serviceIdentifier == serviceIdentifier})
     }
     
-    mutating func createApiKey(for serviceIdentifier: TranslatorIdentifier, name: String) -> ApiKey {
+    func createApiKey(for serviceIdentifier: TranslatorIdentifier, name: String) -> ApiKey {
+        lock.lock()
+        defer { lock.unlock() }
         let apiKey = ApiKey(serviceIdentifier: serviceIdentifier, name: name)
         var allKeys = allApiKeys
         allKeys.append(apiKey)
@@ -83,7 +87,9 @@ struct ApiKeyStorage {
     }
     
     @discardableResult
-    mutating func deleteApiKey(_ apiKey: ApiKey) -> Bool {
+    func deleteApiKey(_ apiKey: ApiKey) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
         guard let keychain else { return false }
         var allKeys = allApiKeys
         allKeys.removeAll(where: { $0.id == apiKey.id })
@@ -97,17 +103,23 @@ struct ApiKeyStorage {
     }
     
     func selectedApiKey(for serviceIdentifier: TranslatorIdentifier) -> ApiKey? {
-        selectedApiKeys.first(where: { $0.serviceIdentifier == serviceIdentifier})
+        lock.lock()
+        defer { lock.unlock() }
+        return selectedApiKeys.first(where: { $0.serviceIdentifier == serviceIdentifier})
     }
 
-    mutating func setSelectedApiKey(_ apiKey: ApiKey) {
+    func setSelectedApiKey(_ apiKey: ApiKey) {
+        lock.lock()
+        defer { lock.unlock() }
         var selectedKeys = selectedApiKeys
         selectedKeys.removeAll(where: { $0.serviceIdentifier == apiKey.serviceIdentifier })
         selectedKeys.append(apiKey)
         selectedApiKeys = selectedKeys
     }
     
-    mutating func deleteSelectedApiKey(for serviceIdentifier: TranslatorIdentifier) {
+    func deleteSelectedApiKey(for serviceIdentifier: TranslatorIdentifier) {
+        lock.lock()
+        defer { lock.unlock() }
         var selectedKeys = selectedApiKeys
         selectedKeys.removeAll(where: { $0.serviceIdentifier == serviceIdentifier })
         selectedApiKeys = selectedKeys
@@ -122,4 +134,5 @@ struct ApiKeyStorage {
 
     // MARK: - Constants
     let keychain: Keychain?
+    private let lock = NSLock()
 }

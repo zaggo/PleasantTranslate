@@ -45,20 +45,19 @@ class ApiKeyManagementViewModel: ObservableObject {
     func delete(_ apiKey: ApiKey) {
         // The Keychain access should't be on the MainActor!
         Task {
-            var storage = ApiKeyStorage.shared
-            guard storage.deleteApiKey(apiKey) else { return }
-            await select(allApiKeys.first)
+            guard ApiKeyStorage.shared.deleteApiKey(apiKey) else { return }
+            let remaining = ApiKeyStorage.shared.apiKeys(for: transaltionService.identifier)
+            await select(remaining.first)
         }
     }
     
     func addApiKey(name: String, apiKey: String) {
         // The Keychain access should't be on the MainActor!
         Task {
-            var storage = ApiKeyStorage.shared
-            let newApiKey = storage.createApiKey(for: transaltionService.identifier,
-                                             name: name)
+            let newApiKey = ApiKeyStorage.shared.createApiKey(for: transaltionService.identifier,
+                                                              name: name)
             guard newApiKey.storeApiKey(apiKey) else {
-                storage.deleteApiKey(newApiKey)
+                ApiKeyStorage.shared.deleteApiKey(newApiKey)
                 return
             }
             await select(newApiKey)
@@ -67,11 +66,10 @@ class ApiKeyManagementViewModel: ObservableObject {
     
     @MainActor
     func select(_ apiKey: ApiKey?) {
-        var storage = ApiKeyStorage.shared
         if let apiKey {
-            storage.setSelectedApiKey(apiKey)
+            ApiKeyStorage.shared.setSelectedApiKey(apiKey)
         } else {
-            storage.deleteSelectedApiKey(for: transaltionService.identifier)
+            ApiKeyStorage.shared.deleteSelectedApiKey(for: transaltionService.identifier)
         }
         selectedApiKey = apiKey
         refreshAllApiKeys()

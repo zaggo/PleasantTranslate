@@ -128,10 +128,16 @@ class TranslationProcessor: Processor {
         
         do {
             let progress = Progress(totalUnitCount: Int64(originalSentences.count))
-
-            guard let apiKeyRecord = ApiKeyStorage.shared.selectedApiKey(for: document.translationService.identifier),
-                  let apiKey = apiKeyRecord.apiKey else {
-                throw ProcessorError.noApiKey
+            
+            let apiKey: String
+            if document.translationService.needsApiKey {
+                guard let apiKeyRecord = ApiKeyStorage.shared.selectedApiKey(for: document.translationService.identifier),
+                      let key = apiKeyRecord.apiKey else {
+                    throw ProcessorError.noApiKey
+                }
+                apiKey = key
+            } else {
+                apiKey = ""
             }
 
             let translator = try document.translationService.init(apiKey: apiKey,
