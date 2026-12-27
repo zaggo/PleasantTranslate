@@ -23,6 +23,7 @@
 //
 
 import Foundation
+import SwiftUI
 import os
 
 typealias TranslatorIdentifier = String
@@ -45,8 +46,14 @@ protocol Translator: AnyObject, Identifiable {
     var logger: Logger { get }
     
     static var needsApiKey: Bool { get }
+    static var settingsView: AnyView? { get }
     var maxTranslationsPerRequest: Int { get }
     var executeParallelRequests: Bool { get }
+}
+
+// MARK: Default Settings View
+extension Translator {
+    static var settingsView: AnyView? { nil }
 }
 
 // MARK: Identifiable Protocol

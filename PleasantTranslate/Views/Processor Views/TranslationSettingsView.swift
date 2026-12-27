@@ -28,13 +28,18 @@ struct TranslationSettingsView: View {
     var body: some View {
         VStack(spacing: 5) {
             Text("Service: \(processor.translationServiceName)")
-            Button("API Key") {
-                showApiKeyManager.toggle()
+            if let settingsView = processor.document?.translationService.settingsView {
+                settingsView
             }
-            .popover(isPresented: $showApiKeyManager) {
-                if let transaltionService = processor.document?.translationService {
-                    let vm = ApiKeyManagementViewModel(with: transaltionService)
-                    ApiKeyManagementView(viewModel: vm)
+            if processor.document?.translationService.needsApiKey == true {
+                Button("API Key") {
+                    showApiKeyManager.toggle()
+                }
+                .popover(isPresented: $showApiKeyManager) {
+                    if let transaltionService = processor.document?.translationService {
+                        let vm = ApiKeyManagementViewModel(with: transaltionService)
+                        ApiKeyManagementView(viewModel: vm)
+                    }
                 }
             }
             Text("Glossary contains \(processor.glossary.count) translations")
