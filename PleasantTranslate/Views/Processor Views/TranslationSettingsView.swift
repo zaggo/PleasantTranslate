@@ -42,7 +42,21 @@ struct TranslationSettingsView: View {
                     }
                 }
             }
-            Text("Glossary contains \(processor.glossary.count) translations")
+            HStack {
+                Text("Glossary contains \(processor.glossary.count) translations")
+                Button("Clear") {
+                    showClearGlossaryConfirmation = true
+                }
+                .disabled(processor.glossary.isEmpty)
+            }
+            .alert("Clear Glossary?", isPresented: $showClearGlossaryConfirmation) {
+                Button("Clear", role: .destructive) {
+                    processor.clearGlossary()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This will remove all \(processor.glossary.count) cached translations from the glossary.")
+            }
             if let progress = processor.progress {
                 ProgressView(progress)
             }
@@ -61,6 +75,7 @@ struct TranslationSettingsView: View {
     
     @ObservedObject var processor: TranslationProcessor
     @State private var showApiKeyManager: Bool = false
+    @State private var showClearGlossaryConfirmation: Bool = false
 }
 
 #if DEBUG

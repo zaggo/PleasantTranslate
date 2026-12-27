@@ -116,6 +116,15 @@ class TranslationProcessor: Processor {
         translatedCharacterCount = 0
         self.processingTime = nil
     }
+
+    /// Removes all cached glossary translations and resets cached translation results.
+    @MainActor
+    func clearGlossary() {
+        glossary = [:]
+        glossarySource = ""
+        glossaryTarget = ""
+        resetProcessor()
+    }
     
     override func process(input: Any?) async -> Result<Any, Error> {
         guard let originalSentences = input as? [Sentence] else {
