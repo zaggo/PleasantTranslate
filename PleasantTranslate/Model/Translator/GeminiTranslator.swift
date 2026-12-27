@@ -43,6 +43,7 @@ enum GeminiThinkingMode: String, CaseIterable, Identifiable {
     }
 
     func thinkingBudget(for model: String) -> Int? {
+        guard model.lowercased().hasPrefix("gemini-2.5") else { return nil }
         switch self {
         case .auto:
             return nil
@@ -55,6 +56,17 @@ enum GeminiThinkingMode: String, CaseIterable, Identifiable {
             return 8192
         case .high:
             return 24576
+        }
+    }
+
+    func thinkingLevel(for model: String) -> String? {
+        guard model.lowercased().hasPrefix("gemini-3") else { return nil }
+        switch self {
+        case .auto: return nil
+        case .off: return "MINIMAL"
+        case .low: return "LOW"
+        case .medium: return "MEDIUM"
+        case .high: return "HIGH"
         }
     }
 }
@@ -86,12 +98,12 @@ class GeminiTranslator: Translator {
     static let thinkingModeDefaultsKey = "geminiTranslatorThinkingMode"
     static let batchSizeDefaultsKey = "geminiTranslatorBatchSize"
 
-    static let defaultModel = "gemini-2.5-flash"
+    static let defaultModel = "gemini-3.5-flash-lite"
     static let defaultModels = [
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
+        "gemini-3.5-flash-lite",
+        "gemini-3-flash",
         "gemini-2.5-pro",
-        "gemini-2.0-flash"
+        "gemini-2.5-flash-lite"
     ]
 
     static var availableModels: [String] {
@@ -144,6 +156,7 @@ class GeminiTranslator: Translator {
 
     // Approximate USD per 1M tokens (input, output including thinking tokens) for known models.
     private static let modelPricingPerMillionTokens: [(prefix: String, input: Double, output: Double)] = [
+        ("gemini-3.5-flash-lite", 0.30, 2.50),
         ("gemini-3.1-pro", 2.00, 12.00),
         ("gemini-3-pro", 2.00, 12.00),
         ("gemini-3-flash", 0.50, 3.00),
@@ -335,7 +348,14 @@ class GeminiTranslator: Translator {
             - Return one item in `translations` for every item in `items`, preserving each item's exact `index` integer.
             """
 
-        let thinkingConfig = thinkingMode.thinkingBudget(for: model).map { ThinkingConfig(thinkingBudget: $0) }
+        let thinkingConfig: ThinkingConfig?
+        if let level = thinkingMode.thinkingLevel(for: model) {
+            thinkingConfig = ThinkingConfig(thinkingBudget: nil, thinkingLevel: level)
+        } else if let budget = thinkingMode.thinkingBudget(for: model) {
+            thinkingConfig = ThinkingConfig(thinkingBudget: budget, thinkingLevel: nil)
+        } else {
+            thinkingConfig = nil
+        }
         let requestBody = GeminiGenerateContentRequest(
             systemInstruction: Content(role: nil, parts: [Part(text: systemPrompt)]),
             contents: [Content(role: "user", parts: [Part(text: inputJsonString)])],
@@ -494,7 +514,8 @@ class GeminiTranslator: Translator {
     }
 
     private struct ThinkingConfig: Encodable {
-        let thinkingBudget: Int
+        let thinkingBudget: Int?
+        let thinkingLevel: String?
     }
 
     private struct ResponseSchema: Encodable {
