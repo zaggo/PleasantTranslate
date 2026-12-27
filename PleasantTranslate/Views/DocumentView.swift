@@ -52,13 +52,12 @@ struct DocumentView: View {
                         }
                     }
                 }
-                .onChange(of: document.selectedProcessorId) { newValue in
-                    guard case .processorId(let id) = newValue else { return }
-                    Task {
-                        try? await Task.sleep(nanoseconds: 500_000_000)
-                        withAnimation {
-                            scrollViewProxy.scrollTo(id)
-                        }
+                .task(id: document.selectedProcessorId) {
+                    guard case .processorId(let id) = document.selectedProcessorId else { return }
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    guard !Task.isCancelled else { return }
+                    withAnimation {
+                        scrollViewProxy.scrollTo(id)
                     }
                 }
             }

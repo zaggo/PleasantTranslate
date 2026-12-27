@@ -28,26 +28,31 @@ import SFSafeSymbols
 struct ChangedSubtitleView: View {
     
     var body: some View {
+        let toggleBinding = Binding<Bool>(
+            get: { isEnabled },
+            set: { newValue in
+                isEnabled = newValue
+                guard disabledSubtitleIdsProvider.isSubtitleChangeEnabled(for: change.original.id) != newValue else { return }
+                if newValue {
+                    disabledSubtitleIdsProvider.enableSubtitleChange(for: change.original.id)
+                } else {
+                    disabledSubtitleIdsProvider.disableSubtitleChange(for: change.original.id)
+                }
+            }
+        )
+
         HStack {
             SubtitleView(subtitle: change.original)
             
-            Toggle(isOn: $isEnabled) {
+            Toggle(isOn: toggleBinding) {
                 Image(systemSymbol: .arrowRight)
             }
             
             SubtitleView(subtitle: change.processed)
                 .opacity(isEnabled ? 1.0 : 0.2)
         }
-        .onAppear(perform: {
+        .onAppear {
             isEnabled = disabledSubtitleIdsProvider.isSubtitleChangeEnabled(for: change.original.id)
-        })
-        .onChange(of: isEnabled) { newValue in
-            guard disabledSubtitleIdsProvider.isSubtitleChangeEnabled(for: change.original.id) != newValue else { return }
-            if newValue {
-                disabledSubtitleIdsProvider.enableSubtitleChange(for: change.original.id)
-            } else {
-                disabledSubtitleIdsProvider.disableSubtitleChange(for: change.original.id)
-            }
         }
     }
     
