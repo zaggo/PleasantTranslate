@@ -167,7 +167,13 @@ class DeeplTranslator: Translator {
 
     // MARK: - Service
     func translate(batch: TranslationBatch) async throws -> TranslationBatch {
-        let contextString = recentContext.isEmpty ? nil : recentContext.joined(separator: "\n")
+        var contextParts: [String] = []
+        if let trimmedContext = translationContext?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !trimmedContext.isEmpty {
+            contextParts.append(trimmedContext)
+        }
+        contextParts.append(contentsOf: recentContext)
+        let contextString = contextParts.isEmpty ? nil : contextParts.joined(separator: "\n")
 
         let body = DeepLBody(
             text: batch.map { $0.sentence.text },
@@ -226,6 +232,7 @@ class DeeplTranslator: Translator {
     private var recentContext: [String] = []
     let progress: Progress
     var glossary: [String: String]
+    var translationContext: String?
 
     private let jsonEncoder = JSONEncoder()
     private let jsonDecoder = JSONDecoder()
@@ -237,6 +244,7 @@ class DeeplTranslator: Translator {
     let maxTranslationsPerRequest: Int
     let executeParallelRequests = false
     static let needsApiKey = true
+    static let supportsTranslationContext = true
 
     lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pleasantsoftware.PleasantTranslate", category: String(describing: Self.self))
 

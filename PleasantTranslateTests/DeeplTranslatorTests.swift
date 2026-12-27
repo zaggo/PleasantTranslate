@@ -223,4 +223,42 @@ final class DeeplTranslatorTests: XCTestCase {
     func testSettingsViewIsNonNil() {
         XCTAssertNotNil(DeeplTranslator.settingsView)
     }
+
+    func testDeeplCapabilities() {
+        XCTAssertTrue(DeeplTranslator.supportsTranslationContext)
+        XCTAssertFalse(DeeplTranslator.supportsAutoContextDetection)
+    }
+
+    func testTranslatePrependsTranslationContextBeforeRecentContext() async throws {
+        var capturedBodies: [[String: Any]] = []
+        MockDeeplURLProtocol.requestHandler = { request in
+            let data = try XCTUnwrap(self.requestBodyData(from: request))
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            capturedBodies.append(json)
+
+            let texts = json["text"] as? [String] ?? []
+            let reply = texts.first == "Hello." ? "Hallo." : "Wie geht's?"
+            let resp = try JSONSerialization.data(withJSONObject: [
+                "translations": [["text": reply]]
+            ])
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, resp)
+        }
+
+        let translator = try DeeplTranslator(
+            apiKey: "key:fx",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: Progress(totalUnitCount: 2),
+            maxTranslationsPerRequest: 1,
+            urlSession: mockSession
+        )
+        translator.translationContext = "Comedy sitcom"
+
+        _ = try await translator.translate(sentences: makeSentences(["Hello.", "How are you?"]))
+
+        XCTAssertEqual(capturedBodies.count, 2)
+        XCTAssertEqual(capturedBodies[0]["context"] as? String, "Comedy sitcom")
+        XCTAssertEqual(capturedBodies[1]["context"] as? String, "Comedy sitcom\nHello.")
+    }
 }
