@@ -5,7 +5,30 @@
 
 import XCTest
 import NaturalLanguage
+import os
 @testable import PleasantTranslate
+
+private final class UnsupportedFallbackTranslator: Translator {
+    static var displayName: String { "Mock Unsupported Fallback" }
+    static var identifier: TranslatorIdentifier { "test.unsupportedFallback" }
+    static let needsApiKey = false
+    static let supportsFallbackSourceLanguages = false
+
+    let progress: Progress
+    var glossary: [String: String]
+    let maxTranslationsPerRequest = 10
+    let executeParallelRequests = false
+    let logger = Logger(subsystem: "com.pleasantsoftware.PleasantTranslate", category: "UnsupportedFallbackTranslator")
+
+    required init(apiKey: String, sourceLanguage: String, targetLanguage: String, glossary: [String: String], progress: Progress) throws {
+        self.glossary = glossary
+        self.progress = progress
+    }
+
+    func translate(batch: TranslationBatch) async throws -> TranslationBatch {
+        batch
+    }
+}
 
 final class TestTranslatorTests: XCTestCase {
     private func makeSentences(count: Int) -> [Sentence] {
@@ -223,8 +246,13 @@ final class TestTranslatorTests: XCTestCase {
 
     func testTranslationProcessorResolvesBaseSubtagForFallbackLanguage() async {
         let previousOverride = TestTranslator.supportedSourceLanguagesOverride
-        defer { TestTranslator.supportedSourceLanguagesOverride = previousOverride }
+        let previousLastSourceLanguage = TestTranslator.lastInitializedSourceLanguage
+        defer {
+            TestTranslator.supportedSourceLanguagesOverride = previousOverride
+            TestTranslator.lastInitializedSourceLanguage = previousLastSourceLanguage
+        }
         TestTranslator.supportedSourceLanguagesOverride = ["en", "zh"]
+        TestTranslator.lastInitializedSourceLanguage = nil
 
         let document = PleasantTranslateDocument()
         document.translationService = TestTranslator.self
@@ -237,9 +265,33 @@ final class TestTranslatorTests: XCTestCase {
 
         switch result {
         case .success:
-            break
+            XCTAssertEqual(TestTranslator.lastInitializedSourceLanguage, "zh")
         case .failure(let error):
             XCTFail("Expected TranslationProcessor.process to succeed, got \(error)")
+        }
+    }
+
+    func testTranslationProcessorRejectsServiceWithoutFallbackSupport() async {
+        let document = PleasantTranslateDocument()
+        document.translationService = UnsupportedFallbackTranslator.self
+        document.sourceLanguage = GenericSourceLanguageHandler(language: .spanish)
+
+        let processor = TranslationProcessor(inputProvider: nil, document: document)
+        let sentences = makeSentences(count: 1)
+
+        let result = await processor.process(input: sentences)
+
+        switch result {
+        case .success:
+            XCTFail("Expected TranslationProcessor.process to fail when service does not support fallback languages")
+        case .failure(let error):
+            guard let translatorError = error as? TranslatorError,
+                  case .unsupportedSourceLanguage(let languageName, let serviceName) = translatorError else {
+                XCTFail("Expected TranslatorError.unsupportedSourceLanguage, got \(error)")
+                return
+            }
+            XCTAssertEqual(languageName, GenericSourceLanguageHandler(language: .spanish).displayName)
+            XCTAssertEqual(serviceName, UnsupportedFallbackTranslator.displayName)
         }
     }
 }

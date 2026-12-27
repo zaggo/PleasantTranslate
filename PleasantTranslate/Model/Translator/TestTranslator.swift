@@ -14,6 +14,7 @@ final class TestTranslator: Translator {
     static let supportsFallbackSourceLanguages = true
     static let defaultSupportedSourceLanguages: Set<String> = ["en", "de", "fr", "sv", "nl", "es", "ja", "zh"]
     nonisolated(unsafe) static var supportedSourceLanguagesOverride: Set<String>?
+    nonisolated(unsafe) static var lastInitializedSourceLanguage: String?
 
     static func fetchSupportedSourceLanguages(apiKey: String, urlSession: URLSession) async throws -> Set<String>? {
         supportedSourceLanguagesOverride ?? defaultSupportedSourceLanguages
@@ -56,6 +57,7 @@ final class TestTranslator: Translator {
         self.targetLanguage = targetLanguage
         self.glossary = glossary
         self.progress = progress
+        Self.lastInitializedSourceLanguage = sourceLanguage
     }
 
     // MARK: - Service
