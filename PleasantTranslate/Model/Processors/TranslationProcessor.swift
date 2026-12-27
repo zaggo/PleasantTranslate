@@ -168,7 +168,39 @@ class TranslationProcessor: Processor {
         
         do {
             let progress = Progress(totalUnitCount: Int64(originalSentences.count))
-            let translator = try makeTranslator(for: document, progress: progress)
+            let apiKey = try resolveApiKey(for: document)
+
+            var resolvedSourceLanguage: String?
+            if document.sourceLanguage.isFallback {
+                guard document.translationService.supportsFallbackSourceLanguages else {
+                    throw TranslatorError.unsupportedSourceLanguage(
+                        languageName: document.sourceLanguage.displayName,
+                        serviceName: document.translationService.displayName
+                    )
+                }
+
+                if let supported = try await document.translationService.fetchSupportedSourceLanguages(
+                    apiKey: apiKey,
+                    urlSession: .shared
+                ) {
+                    guard let matchedCode = document.translationService.resolveSourceLanguageCode(
+                        document.sourceLanguage.twoLetterCode,
+                        supportedLanguages: supported
+                    ) else {
+                        throw TranslatorError.unsupportedSourceLanguage(
+                            languageName: document.sourceLanguage.displayName,
+                            serviceName: document.translationService.displayName
+                        )
+                    }
+                    resolvedSourceLanguage = matchedCode
+                }
+            }
+
+            let translator = try makeTranslator(
+                for: document,
+                progress: progress,
+                resolvedSourceLanguage: resolvedSourceLanguage
+            )
 
             await MainActor.run {
                 self.originalSentences = originalSentences
@@ -302,21 +334,27 @@ class TranslationProcessor: Processor {
         return (titleHint, sampleLines)
     }
 
-    private func makeTranslator(for document: PleasantTranslateDocument, progress: Progress) throws -> any Translator {
-        let apiKey: String
-        if document.translationService.needsApiKey {
-            guard let apiKeyRecord = ApiKeyStorage.shared.selectedApiKey(for: document.translationService.identifier),
-                  let key = apiKeyRecord.apiKey else {
-                throw ProcessorError.noApiKey
-            }
-            apiKey = key
-        } else {
-            apiKey = ""
+    private func resolveApiKey(for document: PleasantTranslateDocument) throws -> String {
+        guard document.translationService.needsApiKey else {
+            return ""
         }
+        guard let apiKeyRecord = ApiKeyStorage.shared.selectedApiKey(for: document.translationService.identifier),
+              let key = apiKeyRecord.apiKey else {
+            throw ProcessorError.noApiKey
+        }
+        return key
+    }
+
+    private func makeTranslator(
+        for document: PleasantTranslateDocument,
+        progress: Progress,
+        resolvedSourceLanguage: String? = nil
+    ) throws -> any Translator {
+        let apiKey = try resolveApiKey(for: document)
 
         return try document.translationService.init(
             apiKey: apiKey,
-            sourceLanguage: document.sourceLanguage.twoLetterCode,
+            sourceLanguage: resolvedSourceLanguage ?? document.sourceLanguage.twoLetterCode,
             targetLanguage: document.targetLanguage.twoLetterCode,
             glossary: glossary,
             progress: progress

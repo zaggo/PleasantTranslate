@@ -4,6 +4,7 @@
 //
 
 import XCTest
+import NaturalLanguage
 @testable import PleasantTranslate
 
 final class TestTranslatorTests: XCTestCase {
@@ -187,5 +188,58 @@ final class TestTranslatorTests: XCTestCase {
         XCTAssertEqual(cache.cachedLanguages(for: "deepl", apiKey: "key-1"), ["en", "es"])
         XCTAssertEqual(cache.cachedLanguages(for: "deepl", apiKey: "key-2"), ["en", "fr"])
         XCTAssertEqual(cache.cachedLanguages(for: "google", apiKey: "key-1"), ["en", "de"])
+    }
+
+    func testTranslationProcessorRejectsUnsupportedFallbackLanguage() async {
+        let previousOverride = TestTranslator.supportedSourceLanguagesOverride
+        defer { TestTranslator.supportedSourceLanguagesOverride = previousOverride }
+        TestTranslator.supportedSourceLanguagesOverride = ["en", "de"]
+
+        let document = PleasantTranslateDocument()
+        document.translationService = TestTranslator.self
+        document.sourceLanguage = GenericSourceLanguageHandler(language: .spanish)
+
+        let processor = TranslationProcessor(inputProvider: nil, document: document)
+        let sentences = makeSentences(count: 1)
+
+        let result = await processor.process(input: sentences)
+
+        switch result {
+        case .success:
+            XCTFail("Expected TranslationProcessor.process to fail for unsupported fallback language")
+        case .failure(let error):
+            guard let translatorError = error as? TranslatorError,
+                  case .unsupportedSourceLanguage(let languageName, let serviceName) = translatorError else {
+                XCTFail("Expected TranslatorError.unsupportedSourceLanguage, got \(error)")
+                return
+            }
+            XCTAssertEqual(languageName, GenericSourceLanguageHandler(language: .spanish).displayName)
+            XCTAssertEqual(serviceName, TestTranslator.displayName)
+            let description = translatorError.errorDescription ?? ""
+            XCTAssertTrue(description.contains("Spanish"))
+            XCTAssertTrue(description.contains(TestTranslator.displayName))
+        }
+    }
+
+    func testTranslationProcessorResolvesBaseSubtagForFallbackLanguage() async {
+        let previousOverride = TestTranslator.supportedSourceLanguagesOverride
+        defer { TestTranslator.supportedSourceLanguagesOverride = previousOverride }
+        TestTranslator.supportedSourceLanguagesOverride = ["en", "zh"]
+
+        let document = PleasantTranslateDocument()
+        document.translationService = TestTranslator.self
+        document.sourceLanguage = GenericSourceLanguageHandler(language: .simplifiedChinese)
+
+        let processor = TranslationProcessor(inputProvider: nil, document: document)
+        let sentences = makeSentences(count: 1)
+
+        let result = await processor.process(input: sentences)
+
+        switch result {
+        case .success:
+            break
+        case .failure(let error):
+            XCTFail("Expected TranslationProcessor.process to succeed, got \(error)")
+        }
     }
 }
