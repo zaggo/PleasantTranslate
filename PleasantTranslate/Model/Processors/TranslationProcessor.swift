@@ -170,6 +170,11 @@ class TranslationProcessor: Processor {
             let progress = Progress(totalUnitCount: Int64(originalSentences.count))
             let apiKey = try resolveApiKey(for: document)
 
+            let translatorId = document.translationService.identifier
+            let modelId = document.translationService.modelIdentifierForSupportCache
+            let sourceCode = document.sourceLanguage.twoLetterCode
+            let targetCode = document.targetLanguage.twoLetterCode
+
             var resolvedSourceLanguage: String?
             if document.sourceLanguage.isFallback {
                 guard document.translationService.supportsFallbackSourceLanguages else {
@@ -178,21 +183,61 @@ class TranslationProcessor: Processor {
                         serviceName: document.translationService.displayName
                     )
                 }
+            }
 
-                if let supported = try await document.translationService.fetchSupportedSourceLanguages(
-                    apiKey: apiKey,
-                    urlSession: .shared
+            let supportedSourceLanguages = try await document.translationService.fetchSupportedSourceLanguages(
+                apiKey: apiKey,
+                urlSession: .shared
+            )
+
+            var needsLLMPairVerification = false
+            if let supported = supportedSourceLanguages {
+                if let matchedCode = document.translationService.resolveSourceLanguageCode(
+                    sourceCode,
+                    supportedLanguages: supported
                 ) {
-                    guard let matchedCode = document.translationService.resolveSourceLanguageCode(
-                        document.sourceLanguage.twoLetterCode,
-                        supportedLanguages: supported
-                    ) else {
-                        throw TranslatorError.unsupportedSourceLanguage(
-                            languageName: document.sourceLanguage.displayName,
-                            serviceName: document.translationService.displayName
+                    LanguagePairSupportStore.shared.setStatus(
+                        .supported,
+                        reason: nil,
+                        translator: translatorId,
+                        model: modelId,
+                        source: sourceCode,
+                        target: targetCode
+                    )
+                    if document.sourceLanguage.isFallback {
+                        resolvedSourceLanguage = matchedCode
+                    }
+                } else {
+                    LanguagePairSupportStore.shared.setStatus(
+                        .unsupported,
+                        reason: nil,
+                        translator: translatorId,
+                        model: modelId,
+                        source: sourceCode,
+                        target: targetCode
+                    )
+                    throw TranslatorError.unsupportedSourceLanguage(
+                        languageName: document.sourceLanguage.displayName,
+                        serviceName: document.translationService.displayName
+                    )
+                }
+            } else {
+                if let cachedEntry = LanguagePairSupportStore.shared.entry(
+                    translator: translatorId,
+                    model: modelId,
+                    source: sourceCode,
+                    target: targetCode
+                ) {
+                    if cachedEntry.status == .unsupported {
+                        throw TranslatorError.unsupportedLanguagePair(
+                            sourceName: document.sourceLanguage.displayName,
+                            targetName: document.targetLanguage.displayName,
+                            serviceName: document.translationService.displayName,
+                            reason: cachedEntry.reason
                         )
                     }
-                    resolvedSourceLanguage = matchedCode
+                } else {
+                    needsLLMPairVerification = true
                 }
             }
 
@@ -201,6 +246,35 @@ class TranslationProcessor: Processor {
                 progress: progress,
                 resolvedSourceLanguage: resolvedSourceLanguage
             )
+
+            if needsLLMPairVerification {
+                do {
+                    try await translator.verifyLanguagePairSupport(
+                        sourceLanguageDisplayName: document.sourceLanguage.displayName,
+                        targetLanguageDisplayName: document.targetLanguage.displayName
+                    )
+                    LanguagePairSupportStore.shared.setStatus(
+                        .supported,
+                        reason: nil,
+                        translator: translatorId,
+                        model: modelId,
+                        source: sourceCode,
+                        target: targetCode
+                    )
+                } catch let error as TranslatorError {
+                    if case .unsupportedLanguagePair(_, _, _, let reason) = error {
+                        LanguagePairSupportStore.shared.setStatus(
+                            .unsupported,
+                            reason: reason,
+                            translator: translatorId,
+                            model: modelId,
+                            source: sourceCode,
+                            target: targetCode
+                        )
+                    }
+                    throw error
+                }
+            }
 
             await MainActor.run {
                 self.originalSentences = originalSentences

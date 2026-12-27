@@ -30,6 +30,44 @@ private final class UnsupportedFallbackTranslator: Translator {
     }
 }
 
+private final class MockLLMPairCheckTranslator: Translator {
+    static var displayName: String { "Mock LLM Pair Check" }
+    static var identifier: TranslatorIdentifier { "test.mockLLMPairCheck" }
+    static let needsApiKey = false
+    static let supportsFallbackSourceLanguages = true
+    static var modelIdentifierForSupportCache: String { "mock-model" }
+
+    static var verifyCallCount = 0
+    static var shouldThrowUnsupported = false
+
+    let progress: Progress
+    var glossary: [String: String]
+    let maxTranslationsPerRequest = 10
+    let executeParallelRequests = false
+    let logger = Logger(subsystem: "com.pleasantsoftware.PleasantTranslate", category: "MockLLMPairCheckTranslator")
+
+    required init(apiKey: String, sourceLanguage: String, targetLanguage: String, glossary: [String: String], progress: Progress) throws {
+        self.glossary = glossary
+        self.progress = progress
+    }
+
+    func verifyLanguagePairSupport(sourceLanguageDisplayName: String, targetLanguageDisplayName: String) async throws {
+        Self.verifyCallCount += 1
+        if Self.shouldThrowUnsupported {
+            throw TranslatorError.unsupportedLanguagePair(
+                sourceName: sourceLanguageDisplayName,
+                targetName: targetLanguageDisplayName,
+                serviceName: Self.displayName,
+                reason: "Mock reason"
+            )
+        }
+    }
+
+    func translate(batch: TranslationBatch) async throws -> TranslationBatch {
+        batch
+    }
+}
+
 final class TestTranslatorTests: XCTestCase {
     private func makeSentences(count: Int) -> [Sentence] {
         (0..<count).map { index in
@@ -337,5 +375,107 @@ final class TestTranslatorTests: XCTestCase {
         XCTAssertTrue(description.contains("Japanese"))
         XCTAssertTrue(description.contains("not PleasantTranslate"))
         XCTAssertTrue(description.contains("Not supported"))
+    }
+
+    func testTranslationProcessorCachesSupportedLLMLanguagePair() async {
+        let document = PleasantTranslateDocument()
+        document.translationService = MockLLMPairCheckTranslator.self
+        document.sourceLanguage = GenericSourceLanguageHandler(language: .spanish)
+
+        let translatorId = MockLLMPairCheckTranslator.identifier
+        let modelId = MockLLMPairCheckTranslator.modelIdentifierForSupportCache
+        let sourceCode = document.sourceLanguage.twoLetterCode
+        let targetCode = document.targetLanguage.twoLetterCode
+
+        LanguagePairSupportStore.shared.clear(translator: translatorId, model: modelId, source: sourceCode, target: targetCode)
+        MockLLMPairCheckTranslator.verifyCallCount = 0
+        MockLLMPairCheckTranslator.shouldThrowUnsupported = false
+        defer {
+            LanguagePairSupportStore.shared.clear(translator: translatorId, model: modelId, source: sourceCode, target: targetCode)
+            MockLLMPairCheckTranslator.verifyCallCount = 0
+            MockLLMPairCheckTranslator.shouldThrowUnsupported = false
+        }
+
+        let processor = TranslationProcessor(inputProvider: nil, document: document)
+        let sentences = makeSentences(count: 1)
+
+        let firstResult = await processor.process(input: sentences)
+        guard case .success = firstResult else {
+            XCTFail("Expected first TranslationProcessor.process to succeed, got \(firstResult)")
+            return
+        }
+        XCTAssertEqual(MockLLMPairCheckTranslator.verifyCallCount, 1)
+        XCTAssertEqual(
+            LanguagePairSupportStore.shared.status(translator: translatorId, model: modelId, source: sourceCode, target: targetCode),
+            .supported
+        )
+
+        let secondResult = await processor.process(input: sentences)
+        guard case .success = secondResult else {
+            XCTFail("Expected second TranslationProcessor.process to succeed, got \(secondResult)")
+            return
+        }
+        XCTAssertEqual(MockLLMPairCheckTranslator.verifyCallCount, 1)
+    }
+
+    func testTranslationProcessorCachesUnsupportedLLMLanguagePairWithReason() async {
+        let document = PleasantTranslateDocument()
+        document.translationService = MockLLMPairCheckTranslator.self
+        document.sourceLanguage = GenericSourceLanguageHandler(language: .spanish)
+
+        let translatorId = MockLLMPairCheckTranslator.identifier
+        let modelId = MockLLMPairCheckTranslator.modelIdentifierForSupportCache
+        let sourceCode = document.sourceLanguage.twoLetterCode
+        let targetCode = document.targetLanguage.twoLetterCode
+
+        LanguagePairSupportStore.shared.clear(translator: translatorId, model: modelId, source: sourceCode, target: targetCode)
+        MockLLMPairCheckTranslator.verifyCallCount = 0
+        MockLLMPairCheckTranslator.shouldThrowUnsupported = true
+        defer {
+            LanguagePairSupportStore.shared.clear(translator: translatorId, model: modelId, source: sourceCode, target: targetCode)
+            MockLLMPairCheckTranslator.verifyCallCount = 0
+            MockLLMPairCheckTranslator.shouldThrowUnsupported = false
+        }
+
+        let processor = TranslationProcessor(inputProvider: nil, document: document)
+        let sentences = makeSentences(count: 1)
+
+        let firstResult = await processor.process(input: sentences)
+        switch firstResult {
+        case .success:
+            XCTFail("Expected first TranslationProcessor.process to fail")
+        case .failure(let error):
+            guard let translatorError = error as? TranslatorError,
+                  case let .unsupportedLanguagePair(sourceName, targetName, serviceName, reason) = translatorError else {
+                XCTFail("Expected TranslatorError.unsupportedLanguagePair, got \(error)")
+                return
+            }
+            XCTAssertEqual(sourceName, document.sourceLanguage.displayName)
+            XCTAssertEqual(targetName, document.targetLanguage.displayName)
+            XCTAssertEqual(serviceName, MockLLMPairCheckTranslator.displayName)
+            XCTAssertEqual(reason, "Mock reason")
+        }
+
+        XCTAssertEqual(MockLLMPairCheckTranslator.verifyCallCount, 1)
+        let cachedEntry = LanguagePairSupportStore.shared.entry(translator: translatorId, model: modelId, source: sourceCode, target: targetCode)
+        XCTAssertEqual(cachedEntry?.status, .unsupported)
+        XCTAssertEqual(cachedEntry?.reason, "Mock reason")
+
+        let secondResult = await processor.process(input: sentences)
+        switch secondResult {
+        case .success:
+            XCTFail("Expected second TranslationProcessor.process to fail from cache")
+        case .failure(let error):
+            guard let translatorError = error as? TranslatorError,
+                  case let .unsupportedLanguagePair(sourceName, targetName, serviceName, reason) = translatorError else {
+                XCTFail("Expected TranslatorError.unsupportedLanguagePair, got \(error)")
+                return
+            }
+            XCTAssertEqual(sourceName, document.sourceLanguage.displayName)
+            XCTAssertEqual(targetName, document.targetLanguage.displayName)
+            XCTAssertEqual(serviceName, MockLLMPairCheckTranslator.displayName)
+            XCTAssertEqual(reason, "Mock reason")
+        }
+        XCTAssertEqual(MockLLMPairCheckTranslator.verifyCallCount, 1)
     }
 }
