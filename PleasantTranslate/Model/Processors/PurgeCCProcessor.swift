@@ -36,7 +36,15 @@ class PurgeCCProcessor: Processor, DisabledSubtitleIdsProvider, OptionalProcesso
         try super.init(from: decoder)
         
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        enabledCCSubstitutionIds = try container.decode(.enabledCCSubstitutionIds)
+        let decodedIds: [CCPatternId] = try container.decode(.enabledCCSubstitutionIds)
+        let availableIds = Set(AvailableCCPatterns.shared.substitutions.map(\.id))
+        let validDecodedIds = decodedIds.filter { availableIds.contains($0) }
+        if validDecodedIds.isEmpty && !decodedIds.isEmpty {
+            // Migrate legacy .srtproj files whose preset pattern IDs were random per-launch UUIDs
+            enabledCCSubstitutionIds = AvailableCCPatterns.shared.substitutions.map(\.id)
+        } else {
+            enabledCCSubstitutionIds = validDecodedIds
+        }
         isEnabled = try container.decode(.isEnabled)
         disabledSubtitleIds = try container.decode(.disabledSubtitleIds)
     }

@@ -89,4 +89,28 @@ final class PurgeCCProcessorTests: XCTestCase {
         XCTAssertEqual(changes[safe: 5]?.processed, processed[safe: 5])
     }
 
+    func testDecodedProcessorWithStalePatternIdsStillPurgesCC() async throws {
+        let staleJSON = """
+        {
+            "isUIExpanded": false,
+            "enabledCCSubstitutionIds": ["11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"],
+            "isEnabled": true,
+            "disabledSubtitleIds": []
+        }
+        """.data(using: .utf8)!
+
+        let processor = try JSONDecoder().decode(PurgeCCProcessor.self, from: staleJSON)
+        let result = await processor.process(input: subtitles)
+
+        let processed = try XCTUnwrap(try result.get() as? [Subtitle])
+        XCTAssertEqual(processed.count, 6)
+        XCTAssertEqual(processed[safe: 0]?.lines[safe: 0], "- Text1")
+    }
+
+    func testPresetPatternIdsAreDeterministic() {
+        for pattern in AvailableCCPatterns.presets {
+            XCTAssertNil(UUID(uuidString: pattern.id), "Preset pattern '\(pattern.description)' should have a stable, non-UUID identifier")
+        }
+    }
+
 }

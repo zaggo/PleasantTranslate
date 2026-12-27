@@ -32,10 +32,10 @@ struct AvailableCCPatterns {
     var substitutions: [CCPattern]
     
     static let presets = [
-        CCPattern(pattern: #"\[[^\]]+\]"#, description: #"Remove "[Music]""#),
-        CCPattern(pattern: #"\([^\)]+\)"#, description: #"Remove "(Frank)""#),
-        CCPattern(pattern: #"[A-Z ]+:"#, description: #"Remove "FRANK:""#),
-        CCPattern(pattern: #"♪[^♪]+♪"#, description: #"Remove "♪ Something ♪""#)
+        CCPattern(id: "preset.squareBrackets", pattern: #"\[[^\]]+\]"#, description: #"Remove "[Music]""#),
+        CCPattern(id: "preset.parentheses", pattern: #"\([^\)]+\)"#, description: #"Remove "(Frank)""#),
+        CCPattern(id: "preset.speakerColon", pattern: #"[A-Z ]+:"#, description: #"Remove "FRANK:""#),
+        CCPattern(id: "preset.musicNotes", pattern: #"♪[^♪]+♪"#, description: #"Remove "♪ Something ♪""#)
     ]
 }
 
