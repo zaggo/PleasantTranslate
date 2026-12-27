@@ -89,6 +89,13 @@ class OpenAiTranslator: Translator {
         ("o1", 15.00, 60.00)
     ]
 
+    static let defaultUrlSession: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 600
+        configuration.timeoutIntervalForResource = 1200
+        return URLSession(configuration: configuration)
+    }()
+
     // MARK: - Initialization
     required convenience init(apiKey: String,
                               sourceLanguage: String,
@@ -102,7 +109,7 @@ class OpenAiTranslator: Translator {
                       progress: progress,
                       model: Self.selectedModel,
                       maxTranslationsPerRequest: 500,
-                      urlSession: .shared)
+                      urlSession: Self.defaultUrlSession)
     }
 
     init(apiKey: String,
@@ -112,7 +119,7 @@ class OpenAiTranslator: Translator {
          progress: Progress,
          model: String = OpenAiTranslator.selectedModel,
          maxTranslationsPerRequest: Int = 500,
-         urlSession: URLSession = .shared) throws {
+         urlSession: URLSession = OpenAiTranslator.defaultUrlSession) throws {
         self.apiKey = apiKey
         self.sourceLanguage = Self.displayLanguageName(for: sourceLanguage)
         self.targetLanguage = Self.displayLanguageName(for: targetLanguage)
@@ -354,6 +361,7 @@ class OpenAiTranslator: Translator {
     private func sendChatCompletion<Request: Encodable>(_ requestBody: Request) async throws -> String {
         var urlRequest = URLRequest(url: apiUrl)
         urlRequest.httpMethod = "POST"
+        urlRequest.timeoutInterval = 600
         urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         urlRequest.httpBody = try jsonEncoder.encode(requestBody)

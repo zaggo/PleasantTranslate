@@ -542,4 +542,29 @@ final class OpenAiTranslatorTests: XCTestCase {
             XCTAssertEqual(reason, "Unsupported")
         }
     }
+
+    func testChatCompletionUsesExtendedTimeout() async throws {
+        XCTAssertGreaterThanOrEqual(OpenAiTranslator.defaultUrlSession.configuration.timeoutIntervalForRequest, 600)
+        XCTAssertGreaterThanOrEqual(OpenAiTranslator.defaultUrlSession.configuration.timeoutIntervalForResource, 1200)
+
+        var capturedTimeout: TimeInterval?
+        MockURLProtocol.requestHandler = { request in
+            capturedTimeout = request.timeoutInterval
+            let content = #"{"translations":[{"index":0,"text":"Hallo."}]}"#
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, try self.makeOpenAIResponseData(content: content))
+        }
+
+        let translator = try OpenAiTranslator(
+            apiKey: "test-key",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: Progress(totalUnitCount: 1),
+            urlSession: mockSession
+        )
+        _ = try await translator.translate(sentences: makeSentences(["Hello."]))
+
+        XCTAssertEqual(capturedTimeout, 600)
+    }
 }
