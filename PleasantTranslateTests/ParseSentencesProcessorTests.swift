@@ -206,4 +206,64 @@ final class ParseSentencesProcessorTests: XCTestCase {
         XCTAssertEqual(sentences[safe: 1]?.text.trimmed, "It won't - he's forgotten about us!")
         XCTAssertEqual(sentences[safe: 1]?.extras, .hyphened)
     }
+
+    func testOuterLineTagsExtractedAndDashDetected() async throws {
+        let doc = PleasantTranslateDocument()
+        let importProcessor = doc.processors.first(where: { $0 is ImportProcessor }) as? ImportProcessor
+        importProcessor?.htmlTagHandling = .keepBasicFormatting
+        let processor = ParseSentencesProcessor(inputProvider: nil, document: doc)
+
+        let subtitles: [Subtitle] = [
+            .sample(withLines: ["<i>- Hello world!</i>"])
+        ]
+
+        let sentences: [Sentence] = try await processor.process(input: subtitles).extractSuccessResult()
+
+        XCTAssertEqual(sentences.count, 1)
+        let s0 = try XCTUnwrap(sentences[safe: 0])
+        XCTAssertEqual(s0.text.trimmed, "Hello world!")
+        XCTAssertEqual(s0.extras, [.hyphened])
+        XCTAssertEqual(s0.sources.count, 1)
+        XCTAssertEqual(s0.sources.first?.outerTags, ["i"])
+        let range = try XCTUnwrap(s0.sources.first?.range)
+        XCTAssertEqual(subtitles[safe: 0]?.lines[safe: 0]?[range].trimmed, "Hello world!")
+    }
+
+    func testInlineTagsPreservedAcrossSentenceParsing() async throws {
+        let doc = PleasantTranslateDocument()
+        let importProcessor = doc.processors.first(where: { $0 is ImportProcessor }) as? ImportProcessor
+        importProcessor?.htmlTagHandling = .keepBasicFormatting
+        let processor = ParseSentencesProcessor(inputProvider: nil, document: doc)
+
+        let subtitles: [Subtitle] = [
+            .sample(withLines: ["I <i>really</i>", "told you."])
+        ]
+
+        let sentences: [Sentence] = try await processor.process(input: subtitles).extractSuccessResult()
+
+        XCTAssertEqual(sentences.count, 1)
+        let s0 = try XCTUnwrap(sentences[safe: 0])
+        XCTAssertEqual(s0.text.trimmed, "I <i>really</i> told you.")
+        XCTAssertEqual(s0.sources.count, 2)
+        XCTAssertEqual(s0.sources[safe: 0]?.outerTags, [])
+        XCTAssertEqual(s0.sources[safe: 1]?.outerTags, [])
+    }
+
+    func testCrossSubtitleTagsMergedIntoSentence() async throws {
+        let doc = PleasantTranslateDocument()
+        let importProcessor = doc.processors.first(where: { $0 is ImportProcessor }) as? ImportProcessor
+        importProcessor?.htmlTagHandling = .keepBasicFormatting
+        let processor = ParseSentencesProcessor(inputProvider: nil, document: doc)
+
+        let subtitles: [Subtitle] = [
+            .sample(withLines: ["<i>This is"]),
+            .sample(withLines: ["a test.</i>"])
+        ]
+
+        let sentences: [Sentence] = try await processor.process(input: subtitles).extractSuccessResult()
+
+        XCTAssertEqual(sentences.count, 1)
+        let s0 = try XCTUnwrap(sentences[safe: 0])
+        XCTAssertEqual(s0.text.trimmed, "<i>This is a test.</i>")
+    }
 }

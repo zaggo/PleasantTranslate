@@ -68,11 +68,14 @@ class ParseSentencesProcessor: Processor {
         let startEllipsisRegEx = /^[…\.]+\s*(.+)$/
         let endEllipsisRegEx = /^(.+)\s*(…|\.{3})$/
 
+        let keepBasicFormatting = (document.processors.first(where: { $0 is ImportProcessor }) as? ImportProcessor)?.htmlTagHandling == .keepBasicFormatting
+
         tokenizer.setLanguage(document.sourceLanguage.naturalLanguage)
 
         var sentences: [Sentence] = []
         var subtitleIndex = 0
         var compount: String = ""
+        var taggedCompount: String = ""
         var sources: [SentenceSource] = []
         var extras: Sentence.Extras = []
         
@@ -80,7 +83,9 @@ class ParseSentencesProcessor: Processor {
             let subtitle = originalSubtitles[subtitleIndex]
             var lineIndex = 0
             while lineIndex < subtitle.lines.count {
-                let line = subtitle.lines[lineIndex]
+                let rawLine = subtitle.lines[lineIndex]
+                let lineContext = LineTagContext(rawLine: rawLine, keepBasicFormatting: keepBasicFormatting)
+                let line = lineContext.plainLine
                 for rawFragment in splitLineIntoDashFragments(line) {
                     var lineFragment = rawFragment.trimmingCharacters(in: CharacterSet.whitespaces)
                     
@@ -88,7 +93,8 @@ class ParseSentencesProcessor: Processor {
                     if let match = lineFragment.wholeMatch(of: hyphenRegEx) {
                         // Trigger 1: the remaining fragment is hyphenated
                         if !compount.isEmpty {
-                            let sentence = Sentence(text: String(compount), extras: extras, sources: sources)
+                            let sentenceText = keepBasicFormatting ? taggedCompount : compount
+                            let sentence = Sentence(text: sentenceText, extras: extras, sources: sources)
                             sentences.append(sentence)
                         }
                         
@@ -97,13 +103,15 @@ class ParseSentencesProcessor: Processor {
                         extras = .hyphened // … but remember the hyphen for final assembly after translation.
                         sources = []
                         compount = ""
+                        taggedCompount = ""
                         if lineFragment.isEmpty {
                             continue
                         }
                     } else if let match = lineFragment.wholeMatch(of: startEllipsisRegEx) {
                         // Trigger 2: the remaining fragment starts with an ellipsis or a point
                         if !compount.isEmpty {
-                            let sentence = Sentence(text: String(compount), extras: extras, sources: sources)
+                            let sentenceText = keepBasicFormatting ? taggedCompount : compount
+                            let sentence = Sentence(text: sentenceText, extras: extras, sources: sources)
                             sentences.append(sentence)
                         }
                         
@@ -112,6 +120,7 @@ class ParseSentencesProcessor: Processor {
                         extras = .startEllipsis //  … but remember the ellipsis for final assembly after translation.
                         sources = []
                         compount = ""
+                        taggedCompount = ""
                     }
                     
                     if let match = lineFragment.wholeMatch(of: endEllipsisRegEx) {
@@ -120,13 +129,19 @@ class ParseSentencesProcessor: Processor {
                     }
                     
                     // Add the lineFragment
-                    let appendedLineFragment = (compount.isEmpty ? "" : " ") + lineFragment
+                    var previousTaggedCompount = taggedCompount
+                    var appendedLineFragment = (compount.isEmpty ? "" : " ") + lineFragment
                     compount += appendedLineFragment
                     
                     // Keep track of the source, the appended fragment came from:
                     // The exact range of the fragment in the original line
-                    var fragmentRange = line.range(of: lineFragment, range: rawFragment.startIndex..<rawFragment.endIndex) ?? rawFragment.startIndex..<rawFragment.endIndex
-                    var source = SentenceSource(subtitleIndex: subtitleIndex, lineIndex: lineIndex, range: fragmentRange)
+                    var plainFragmentRange = line.range(of: lineFragment, range: rawFragment.startIndex..<rawFragment.endIndex) ?? rawFragment.startIndex..<rawFragment.endIndex
+                    var taggedLineFragment = lineContext.taggedSubstring(forPlainRange: plainFragmentRange)
+                    taggedCompount += (taggedCompount.isEmpty ? "" : " ") + taggedLineFragment
+                    var source = SentenceSource(subtitleIndex: subtitleIndex,
+                                                lineIndex: lineIndex,
+                                                range: lineContext.rawRange(forPlainRange: plainFragmentRange),
+                                                outerTags: lineContext.outerTags)
 
                     // The compount contains now either:
                     // 1. one complete sentences
@@ -167,25 +182,38 @@ class ParseSentencesProcessor: Processor {
                             // before adding the new fragment (but we weren't sure)
                             
                             // Add the detected sentence to the results
-                            let sentence = Sentence(text: detectedSentence, extras: extras, sources: sources)
+                            let sentenceText = keepBasicFormatting ? previousTaggedCompount : detectedSentence
+                            let sentence = Sentence(text: sentenceText, extras: extras, sources: sources)
                             sentences.append(sentence)
                             
                             // Start the next compount
                             compount = lineFragment // … with the unused fragment
+                            taggedCompount = taggedLineFragment
+                            previousTaggedCompount = ""
                             sources = []
                             extras = []
                             continue // -> Iterate the NLTokenizer loop
                         }
                         
                         // Create a source record reflecting the true source of the sentence
-                        let endIndex = line.index(fragmentRange.upperBound, offsetBy: -compount.count+detectedSentence.count)
+                        let splitPlainIndex = line.index(plainFragmentRange.upperBound, offsetBy: -compount.count+detectedSentence.count)
+                        let usedPlainRange = plainFragmentRange.lowerBound..<splitPlainIndex
+                        let unusedPlainRange = splitPlainIndex..<plainFragmentRange.upperBound
                         let partialSource = SentenceSource(subtitleIndex: subtitleIndex,
                                                            lineIndex: lineIndex,
-                                                           range: fragmentRange.lowerBound..<endIndex)
+                                                           range: lineContext.rawRange(forPlainRange: usedPlainRange),
+                                                           outerTags: lineContext.outerTags)
                         sources.append(partialSource)
                         
                         // Add the detected sentence to the results
-                        let sentence = Sentence(text: detectedSentence, extras: extras, sources: sources)
+                        let sentenceText: String
+                        if keepBasicFormatting {
+                            let usedTaggedFragment = lineContext.taggedSubstring(forPlainRange: usedPlainRange)
+                            sentenceText = previousTaggedCompount.isEmpty ? usedTaggedFragment : previousTaggedCompount + " " + usedTaggedFragment
+                        } else {
+                            sentenceText = detectedSentence
+                        }
+                        let sentence = Sentence(text: sentenceText, extras: extras, sources: sources)
                         sentences.append(sentence)
 
                         // Start the next compount
@@ -195,11 +223,19 @@ class ParseSentencesProcessor: Processor {
                         extras = []
 
                         // Adjust the current source record to exclude the above partial part
-                        guard let sourceFromIndex = line.range(of: compount, range: fragmentRange)?.lowerBound else {
+                        guard let sourceFromIndex = line.range(of: compount, range: plainFragmentRange)?.lowerBound else {
                             fatalError("*** Cannot find \(compount) in \(line)") // Famous last words: This shouldn't happen ever!
                         }
-                        fragmentRange = sourceFromIndex..<fragmentRange.upperBound
-                        source = SentenceSource(subtitleIndex: subtitleIndex, lineIndex: lineIndex, range: fragmentRange)
+                        plainFragmentRange = sourceFromIndex..<plainFragmentRange.upperBound
+                        lineFragment = compount
+                        appendedLineFragment = compount
+                        taggedLineFragment = lineContext.taggedSubstring(forPlainRange: unusedPlainRange)
+                        taggedCompount = taggedLineFragment
+                        previousTaggedCompount = ""
+                        source = SentenceSource(subtitleIndex: subtitleIndex,
+                                                lineIndex: lineIndex,
+                                                range: lineContext.rawRange(forPlainRange: plainFragmentRange),
+                                                outerTags: lineContext.outerTags)
                     } while true
                 }
                 
@@ -211,7 +247,8 @@ class ParseSentencesProcessor: Processor {
         
         // Whatever is left in the compount, we add as the last sentence
         if !compount.isEmpty {
-            let sentence = Sentence(text: compount, extras: extras, sources: sources)
+            let sentenceText = keepBasicFormatting ? taggedCompount : compount
+            let sentence = Sentence(text: sentenceText, extras: extras, sources: sources)
             sentences.append(sentence)
         }
 
@@ -252,4 +289,63 @@ class ParseSentencesProcessor: Processor {
 
     // MARK: - Constants
     private let tokenizer = NLTokenizer(unit: .sentence)
+}
+
+private struct LineTagContext {
+    let rawLine: String
+    let outerTags: [String]
+    let innerText: String
+    let plainLine: String
+    private let innerStartInRaw: String.Index
+    private let mapper: TaggedTextMapper?
+
+    init(rawLine: String, keepBasicFormatting: Bool) {
+        self.rawLine = rawLine
+        if keepBasicFormatting {
+            let extracted = FormattingTagHelper.extractOuterLineTags(from: rawLine)
+            self.outerTags = extracted.tags
+            self.innerText = extracted.innerText
+            self.innerStartInRaw = Self.findInnerStart(in: rawLine, outerTags: extracted.tags)
+            let mapper = TaggedTextMapper(taggedText: extracted.innerText)
+            self.mapper = mapper
+            self.plainLine = mapper.plainText
+        } else {
+            self.outerTags = []
+            self.innerText = rawLine
+            self.innerStartInRaw = rawLine.startIndex
+            self.mapper = nil
+            self.plainLine = rawLine
+        }
+    }
+
+    func taggedSubstring(forPlainRange plainRange: Range<String.Index>) -> String {
+        let innerRange = mapper?.taggedRange(forPlainRange: plainRange) ?? plainRange
+        return String(innerText[innerRange])
+    }
+
+    func rawRange(forPlainRange plainRange: Range<String.Index>) -> Range<String.Index> {
+        guard let mapper else {
+            return plainRange
+        }
+        let innerRange = mapper.taggedRange(forPlainRange: plainRange)
+        let startOffset = innerText.distance(from: innerText.startIndex, to: innerRange.lowerBound)
+        let endOffset = innerText.distance(from: innerText.startIndex, to: innerRange.upperBound)
+        let rawStart = rawLine.index(innerStartInRaw, offsetBy: startOffset)
+        let rawEnd = rawLine.index(innerStartInRaw, offsetBy: endOffset)
+        return rawStart..<rawEnd
+    }
+
+    private static func findInnerStart(in rawLine: String, outerTags: [String]) -> String.Index {
+        guard !outerTags.isEmpty else {
+            return rawLine.startIndex
+        }
+        var idx = rawLine.startIndex
+        while idx < rawLine.endIndex, rawLine[idx].unicodeScalars.allSatisfy({ CharacterSet.whitespaces.contains($0) }) {
+            idx = rawLine.index(after: idx)
+        }
+        for tag in outerTags {
+            idx = rawLine.index(idx, offsetBy: tag.count + 2)
+        }
+        return idx
+    }
 }

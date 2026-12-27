@@ -27,6 +27,14 @@ struct SentenceSource: Identifiable {
     let subtitleIndex: Int
     let lineIndex: Int
     let range: Range<String.Index>
+    let outerTags: [String]
+
+    init(subtitleIndex: Int, lineIndex: Int, range: Range<String.Index>, outerTags: [String] = []) {
+        self.subtitleIndex = subtitleIndex
+        self.lineIndex = lineIndex
+        self.range = range
+        self.outerTags = outerTags
+    }
     
     var id: String {
         "\(subtitleIndex)|\(lineIndex)|\(range.lowerBound)-\(range.upperBound)"
