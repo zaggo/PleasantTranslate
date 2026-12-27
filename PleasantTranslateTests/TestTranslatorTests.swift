@@ -178,11 +178,15 @@ final class TestTranslatorTests: XCTestCase {
     }
 
     func testDefaultFallbackSourceLanguageCapabilities() async throws {
-        XCTAssertFalse(OpenAiTranslator.supportsFallbackSourceLanguages)
+        XCTAssertFalse(UnsupportedFallbackTranslator.supportsFallbackSourceLanguages)
+        let defaultFetched = try await UnsupportedFallbackTranslator.fetchSupportedSourceLanguages(apiKey: "key", urlSession: .shared)
+        XCTAssertNil(defaultFetched)
+
+        XCTAssertTrue(OpenAiTranslator.supportsFallbackSourceLanguages)
         let openAiFetched = try await OpenAiTranslator.fetchSupportedSourceLanguages(apiKey: "key", urlSession: .shared)
         XCTAssertNil(openAiFetched)
 
-        XCTAssertFalse(GeminiTranslator.supportsFallbackSourceLanguages)
+        XCTAssertTrue(GeminiTranslator.supportsFallbackSourceLanguages)
         let geminiFetched = try await GeminiTranslator.fetchSupportedSourceLanguages(apiKey: "key", urlSession: .shared)
         XCTAssertNil(geminiFetched)
     }

@@ -494,4 +494,52 @@ final class OpenAiTranslatorTests: XCTestCase {
         XCTAssertEqual(usage.promptTokens, 120)
         XCTAssertEqual(usage.completionTokens, 25)
     }
+
+    func testVerifyLanguagePairSupportAcceptsSupportedAndRejectsUnsupported() async throws {
+        XCTAssertTrue(OpenAiTranslator.supportsFallbackSourceLanguages)
+        XCTAssertEqual(OpenAiTranslator.modelIdentifierForSupportCache, OpenAiTranslator.selectedModel)
+
+        let progress = Progress(totalUnitCount: 1)
+        let translator = try OpenAiTranslator(
+            apiKey: "test-key",
+            sourceLanguage: "es",
+            targetLanguage: "en",
+            glossary: [:],
+            progress: progress,
+            urlSession: mockSession
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            let bodyData = try XCTUnwrap(self.requestBodyData(from: request))
+            let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
+            let responseFormat = try XCTUnwrap(json["response_format"] as? [String: Any])
+            XCTAssertEqual(responseFormat["type"] as? String, "json_object")
+
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, try self.makeOpenAIResponseData(content: #"{"supported": true}"#))
+        }
+
+        try await translator.verifyLanguagePairSupport(
+            sourceLanguageDisplayName: "Spanish",
+            targetLanguageDisplayName: "English"
+        )
+
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, try self.makeOpenAIResponseData(content: #"{"supported": false, "reason": "Unsupported"}"#))
+        }
+
+        do {
+            try await translator.verifyLanguagePairSupport(
+                sourceLanguageDisplayName: "Klingon",
+                targetLanguageDisplayName: "English"
+            )
+            XCTFail("Expected TranslatorError.unsupportedLanguagePair to be thrown")
+        } catch let TranslatorError.unsupportedLanguagePair(sourceName, targetName, serviceName, reason) {
+            XCTAssertEqual(sourceName, "Klingon")
+            XCTAssertEqual(targetName, "English")
+            XCTAssertEqual(serviceName, OpenAiTranslator.displayName)
+            XCTAssertEqual(reason, "Unsupported")
+        }
+    }
 }

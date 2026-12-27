@@ -314,8 +314,8 @@ final class DeeplTranslatorTests: XCTestCase {
         XCTAssertEqual(capturedURL?.absoluteString, "https://api-free.deepl.com/v2/languages?type=source")
         XCTAssertEqual(capturedAuth, "DeepL-Auth-Key \(apiKey)")
         XCTAssertEqual(languages, Set(["de", "es"]))
-        XCTAssertFalse(OpenAiTranslator.supportsFallbackSourceLanguages)
-        XCTAssertFalse(GeminiTranslator.supportsFallbackSourceLanguages)
+        XCTAssertTrue(OpenAiTranslator.supportsFallbackSourceLanguages)
+        XCTAssertTrue(GeminiTranslator.supportsFallbackSourceLanguages)
 
         MockDeeplURLProtocol.requestHandler = { _ in
             XCTFail("Expected repeat call with same API key to hit SourceLanguageSupportCache")

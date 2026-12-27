@@ -628,4 +628,62 @@ final class GeminiTranslatorTests: XCTestCase {
         XCTAssertEqual(generationConfig["responseMimeType"] as? String, "text/plain")
         XCTAssertNil(generationConfig["responseSchema"])
     }
+
+    func testVerifyLanguagePairSupportAcceptsSupportedAndRejectsUnsupported() async throws {
+        XCTAssertTrue(GeminiTranslator.supportsFallbackSourceLanguages)
+        XCTAssertEqual(GeminiTranslator.modelIdentifierForSupportCache, GeminiTranslator.selectedModel)
+
+        let translator = try GeminiTranslator(
+            apiKey: "test-gemini-key",
+            sourceLanguage: "es",
+            targetLanguage: "en",
+            glossary: [:],
+            progress: Progress(totalUnitCount: 1),
+            model: "gemini-2.5-flash",
+            thinkingMode: .off,
+            maxTranslationsPerRequest: 1000,
+            urlSession: mockSession
+        )
+
+        MockGeminiURLProtocol.requestHandler = { request in
+            let bodyData = try XCTUnwrap(self.requestBodyData(from: request))
+            let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
+            let generationConfig = try XCTUnwrap(json["generationConfig"] as? [String: Any])
+            XCTAssertEqual(generationConfig["responseMimeType"] as? String, "application/json")
+            let schema = try XCTUnwrap(generationConfig["responseSchema"] as? [String: Any])
+            let properties = try XCTUnwrap(schema["properties"] as? [String: Any])
+            XCTAssertNotNil(properties["supported"])
+            XCTAssertNotNil(properties["reason"])
+
+            let responseData = try self.makeGeminiResponseData(content: #"{"supported": true}"#)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, responseData)
+        }
+
+        try await translator.verifyLanguagePairSupport(
+            sourceLanguageDisplayName: "Spanish",
+            targetLanguageDisplayName: "English"
+        )
+
+        MockGeminiURLProtocol.requestHandler = { request in
+            let responseData = try self.makeGeminiResponseData(
+                content: #"{"supported": false, "reason": "Unsupported"}"#
+            )
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, responseData)
+        }
+
+        do {
+            try await translator.verifyLanguagePairSupport(
+                sourceLanguageDisplayName: "Klingon",
+                targetLanguageDisplayName: "English"
+            )
+            XCTFail("Expected TranslatorError.unsupportedLanguagePair to be thrown")
+        } catch let TranslatorError.unsupportedLanguagePair(sourceName, targetName, serviceName, reason) {
+            XCTAssertEqual(sourceName, "Klingon")
+            XCTAssertEqual(targetName, "English")
+            XCTAssertEqual(serviceName, GeminiTranslator.displayName)
+            XCTAssertEqual(reason, "Unsupported")
+        }
+    }
 }

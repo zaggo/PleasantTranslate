@@ -129,15 +129,15 @@ final class SourceLanguageHandlerTests: XCTestCase {
         XCTAssertNil(document.sourceLanguageHandler(for: "invalid_xyz"))
     }
 
-    func testSwitchingToLLMTranslatorResetsFallbackLanguage() {
+    func testSwitchingToLLMTranslatorPreservesFallbackLanguage() {
         let document = PleasantTranslateDocument()
         document.translationService = DeeplTranslator.self
         document.sourceLanguage = GenericSourceLanguageHandler(language: .spanish)
         XCTAssertTrue(document.sourceLanguage.isFallback)
 
         document.translationService = OpenAiTranslator.self
-        XCTAssertTrue(document.sourceLanguage is EnglishSourceLanguageHandler)
-        XCTAssertFalse(document.sourceLanguage.isFallback)
+        XCTAssertTrue(document.sourceLanguage.isFallback)
+        XCTAssertEqual(document.sourceLanguage.twoLetterCode, "es")
     }
 
 }

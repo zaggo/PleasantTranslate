@@ -370,7 +370,7 @@ class GeminiTranslator: Translator {
             safetySettings: Self.permissiveSafetySettings,
             generationConfig: GenerationConfig(
                 responseMimeType: "application/json",
-                responseSchema: .translationBatchSchema,
+                responseSchema: .translationBatch(.translationBatchSchema),
                 thinkingConfig: currentThinkingConfig()
             )
         )
@@ -413,6 +413,34 @@ class GeminiTranslator: Translator {
             .map { ContextItem(source: $0.0.sentence.text, translation: $0.1.sentence.text) }
 
         return result
+    }
+
+    func verifyLanguagePairSupport(sourceLanguageDisplayName: String, targetLanguageDisplayName: String) async throws {
+        let prompt = """
+        Can you accurately translate subtitle text from \(sourceLanguageDisplayName) to \(targetLanguageDisplayName)? \
+        Respond with a JSON object: {"supported": true} if supported, or {"supported": false, "reason": "<brief explanation>"} if not supported.
+        """
+        let requestBody = GeminiGenerateContentRequest(
+            systemInstruction: nil,
+            contents: [Content(role: "user", parts: [Part(text: prompt)])],
+            safetySettings: Self.permissiveSafetySettings,
+            generationConfig: GenerationConfig(
+                responseMimeType: "application/json",
+                responseSchema: .object(.languagePairSupportSchema),
+                thinkingConfig: currentThinkingConfig()
+            )
+        )
+
+        let responseText = try await performGenerateContentRequest(requestBody)
+        let support = try jsonDecoder.decode(LanguagePairSupportResponse.self, from: Data(responseText.utf8))
+        if !support.supported {
+            throw TranslatorError.unsupportedLanguagePair(
+                sourceName: sourceLanguageDisplayName,
+                targetName: targetLanguageDisplayName,
+                serviceName: Self.displayName,
+                reason: support.reason
+            )
+        }
     }
 
     func detectTranslationContext(filename: String?, sampleLines: [String]) async throws -> String {
@@ -524,6 +552,8 @@ class GeminiTranslator: Translator {
     static let needsApiKey = true
     static let supportsTranslationContext = true
     static let supportsAutoContextDetection = true
+    static var supportsFallbackSourceLanguages: Bool { true }
+    static var modelIdentifierForSupportCache: String { selectedModel }
 
     lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pleasantsoftware.PleasantTranslate", category: String(describing: Self.self))
 
@@ -556,8 +586,22 @@ class GeminiTranslator: Translator {
 
     private struct GenerationConfig: Encodable {
         let responseMimeType: String
-        let responseSchema: ResponseSchema?
+        let responseSchema: GeminiResponseSchema?
         let thinkingConfig: ThinkingConfig?
+    }
+
+    private enum GeminiResponseSchema: Encodable {
+        case translationBatch(ResponseSchema)
+        case object(ItemSchema)
+
+        func encode(to encoder: Encoder) throws {
+            switch self {
+            case let .translationBatch(schema):
+                try schema.encode(to: encoder)
+            case let .object(schema):
+                try schema.encode(to: encoder)
+            }
+        }
     }
 
     private struct ThinkingConfig: Encodable {
@@ -598,6 +642,20 @@ class GeminiTranslator: Translator {
         let type: String
         let properties: [String: PrimitiveSchema]
         let required: [String]
+
+        static let languagePairSupportSchema = ItemSchema(
+            type: "OBJECT",
+            properties: [
+                "supported": PrimitiveSchema(type: "BOOLEAN"),
+                "reason": PrimitiveSchema(type: "STRING")
+            ],
+            required: ["supported"]
+        )
+    }
+
+    private struct LanguagePairSupportResponse: Decodable {
+        let supported: Bool
+        let reason: String?
     }
 
     private struct PrimitiveSchema: Encodable {

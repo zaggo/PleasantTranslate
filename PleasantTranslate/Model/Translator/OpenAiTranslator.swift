@@ -64,6 +64,8 @@ class OpenAiTranslator: Translator {
 
     static let supportsTranslationContext = true
     static let supportsAutoContextDetection = true
+    static var supportsFallbackSourceLanguages: Bool { true }
+    static var modelIdentifierForSupportCache: String { selectedModel }
 
     static var settingsView: AnyView? {
         AnyView(OpenAiTranslatorSettingsView())
@@ -221,6 +223,30 @@ class OpenAiTranslator: Translator {
     }
 
     // MARK: - Service
+    func verifyLanguagePairSupport(sourceLanguageDisplayName: String, targetLanguageDisplayName: String) async throws {
+        let prompt = """
+        Can you accurately translate subtitle text from \(sourceLanguageDisplayName) to \(targetLanguageDisplayName)? \
+        Respond with a JSON object: {"supported": true} if supported, or {"supported": false, "reason": "<brief explanation>"} if not supported.
+        """
+        let requestBody = OpenAIJsonSupportRequest(
+            model: model,
+            messages: [
+                .init(role: "user", content: prompt)
+            ],
+            response_format: JsonObjectResponseFormat(type: "json_object")
+        )
+        let content = try await sendChatCompletion(requestBody)
+        let support = try jsonDecoder.decode(LanguagePairSupportResponse.self, from: Data(content.utf8))
+        if !support.supported {
+            throw TranslatorError.unsupportedLanguagePair(
+                sourceName: sourceLanguageDisplayName,
+                targetName: targetLanguageDisplayName,
+                serviceName: Self.displayName,
+                reason: support.reason
+            )
+        }
+    }
+
     func detectTranslationContext(filename: String?, sampleLines: [String]) async throws -> String {
         let prompt = TranslationContextHelper.detectionPrompt(filename: filename, sampleLines: sampleLines)
         let requestBody = OpenAIPlainRequest(
@@ -399,6 +425,21 @@ class OpenAiTranslator: Translator {
     private struct OpenAIPlainRequest: Encodable {
         let model: String
         let messages: [RequestMessage]
+    }
+
+    private struct OpenAIJsonSupportRequest: Encodable {
+        let model: String
+        let messages: [RequestMessage]
+        let response_format: JsonObjectResponseFormat
+    }
+
+    private struct JsonObjectResponseFormat: Encodable {
+        let type: String
+    }
+
+    private struct LanguagePairSupportResponse: Decodable {
+        let supported: Bool
+        let reason: String?
     }
 
     private struct RequestMessage: Encodable {
