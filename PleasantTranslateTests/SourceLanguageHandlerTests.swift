@@ -23,6 +23,7 @@
 //
 
 import XCTest
+import NaturalLanguage
 @testable import PleasantTranslate
 
 final class SourceLanguageHandlerTests: XCTestCase {
@@ -91,6 +92,23 @@ final class SourceLanguageHandlerTests: XCTestCase {
         XCTAssertEqual(processed[safe: 1]?.lines.first, "remorse to basque authorities.")
         XCTAssertEqual(processed[safe: 2]?.lines.first, "During the ceremony, the german ambassador…")
         XCTAssertEqual(processed[safe: 2]?.lines.last, "  ♪  ")
+    }
+
+    func testGenericSourceLanguageHandlerProperties() {
+        let generic = GenericSourceLanguageHandler(language: .spanish)
+        XCTAssertEqual(generic.twoLetterCode, "es")
+        XCTAssertEqual(generic.naturalLanguage, .spanish)
+        XCTAssertTrue(generic.isFallback)
+        XCTAssertFalse(generic.displayName.isEmpty)
+        XCTAssertFalse(EnglishSourceLanguageHandler().isFallback)
+    }
+
+    func testAllSupportedNLLanguagesExcludesUndetermined() {
+        let languages = NLLanguage.allSupportedLanguages
+        XCTAssertFalse(languages.contains(.undetermined))
+        XCTAssertTrue(languages.contains(.spanish))
+        XCTAssertTrue(languages.contains(.simplifiedChinese))
+        XCTAssertTrue(languages.contains(.japanese))
     }
 
 }

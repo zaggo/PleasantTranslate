@@ -97,6 +97,7 @@
 		E2DF81922964750600B9483E /* GermanSourceLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DF818C2964750600B9483E /* GermanSourceLanguageHandler.swift */; };
 		E2DF81932964750600B9483E /* DutchSourceLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DF818D2964750600B9483E /* DutchSourceLanguageHandler.swift */; };
 		E2DF81942964750600B9483E /* EnglishSourceLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DF818E2964750600B9483E /* EnglishSourceLanguageHandler.swift */; };
+		E2FA00012964750600B9483E /* GenericSourceLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2FA00022964750600B9483E /* GenericSourceLanguageHandler.swift */; };
 		E2DF81962964752200B9483E /* Types.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DF81952964752200B9483E /* Types.swift */; };
 		E2DF819A2964756800B9483E /* TargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DF81982964756800B9483E /* TargetLanguageHandler.swift */; };
 		E2DF819B2964756800B9483E /* JapaneseTargetLanguageHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DF81992964756800B9483E /* JapaneseTargetLanguageHandler.swift */; };
@@ -239,6 +240,7 @@
 		E2DF818C2964750600B9483E /* GermanSourceLanguageHandler.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = GermanSourceLanguageHandler.swift; sourceTree = "<group>"; };
 		E2DF818D2964750600B9483E /* DutchSourceLanguageHandler.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = DutchSourceLanguageHandler.swift; sourceTree = "<group>"; };
 		E2DF818E2964750600B9483E /* EnglishSourceLanguageHandler.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = EnglishSourceLanguageHandler.swift; sourceTree = "<group>"; };
+		E2FA00022964750600B9483E /* GenericSourceLanguageHandler.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = GenericSourceLanguageHandler.swift; sourceTree = "<group>"; };
 		E2DF81952964752200B9483E /* Types.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Types.swift; sourceTree = "<group>"; };
 		E2DF81982964756800B9483E /* TargetLanguageHandler.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TargetLanguageHandler.swift; sourceTree = "<group>"; };
 		E2DF81992964756800B9483E /* JapaneseTargetLanguageHandler.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = JapaneseTargetLanguageHandler.swift; sourceTree = "<group>"; };
@@ -482,6 +484,7 @@
 				E2DF818A2964750600B9483E /* SourceLanguageHandler.swift */,
 				E2ADE06A2967793D00851A01 /* Service */,
 				E2DF818E2964750600B9483E /* EnglishSourceLanguageHandler.swift */,
+				E2FA00022964750600B9483E /* GenericSourceLanguageHandler.swift */,
 				E2DF818D2964750600B9483E /* DutchSourceLanguageHandler.swift */,
 				E2DF818B2964750600B9483E /* FrenchSourceLanguageHandler.swift */,
 				E2DF818C2964750600B9483E /* GermanSourceLanguageHandler.swift */,
@@ -693,6 +696,7 @@
 				E2DF820C2965EC6400B9483E /* SubtitleView.swift in Sources */,
 				E2ADE07A29678ED000851A01 /* SentenceView.swift in Sources */,
 				E2DF81942964750600B9483E /* EnglishSourceLanguageHandler.swift in Sources */,
+				E2FA00012964750600B9483E /* GenericSourceLanguageHandler.swift in Sources */,
 				E2ADE06C2967795E00851A01 /* PrewashLineContinuationPattern.swift in Sources */,
 				E2DF81E62965998900B9483E /* VersionedProcessingResult.swift in Sources */,
 				E2B3FBBD297302C400722217 /* ApiKeyManagementViewModel+SampleData.swift in Sources */,

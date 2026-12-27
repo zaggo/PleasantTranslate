@@ -29,6 +29,9 @@ protocol SourceLanguageHandler: Identifiable {
     static var displayName: String { get }
     static var twoLetterCode: LanguageTwoLetterCode { get }
     
+    var displayName: String { get }
+    var twoLetterCode: LanguageTwoLetterCode { get }
+    var isFallback: Bool { get }
     var naturalLanguage: NLLanguage { get }
     
     var continuationPatternPresets: [PrewashLineContinuationPattern] { get }
@@ -40,7 +43,10 @@ protocol SourceLanguageHandler: Identifiable {
 }
 
 extension SourceLanguageHandler {
-    var id: LanguageTwoLetterCode { Self.twoLetterCode }
+    var id: LanguageTwoLetterCode { twoLetterCode }
+    var displayName: String { Self.displayName }
+    var twoLetterCode: LanguageTwoLetterCode { Self.twoLetterCode }
+    var isFallback: Bool { false }
     
     func prewash(subtitles: [Subtitle], disabledSubtitleIds: Set<SubtitleId>) -> ([Subtitle], [Int]) {
         // Removing Multiline Continuation Characters
