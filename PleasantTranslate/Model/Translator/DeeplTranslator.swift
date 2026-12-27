@@ -245,6 +245,44 @@ class DeeplTranslator: Translator {
     let executeParallelRequests = false
     static let needsApiKey = true
     static let supportsTranslationContext = true
+    static let supportsFallbackSourceLanguages = true
+
+    static func fetchSupportedSourceLanguages(apiKey: String, urlSession: URLSession) async throws -> Set<String>? {
+        if let cached = SourceLanguageSupportCache.shared.cachedLanguages(for: identifier, apiKey: apiKey) {
+            return cached
+        }
+
+        let translateURLString = apiURLString(for: apiKey)
+        guard let translateURL = URL(string: translateURLString) else {
+            throw TranslatorError.cannotComposeUrl
+        }
+        let languagesBaseURL = translateURL.deletingLastPathComponent().appendingPathComponent("languages")
+        var components = URLComponents(url: languagesBaseURL, resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "type", value: "source")]
+        guard let url = components?.url else {
+            throw TranslatorError.cannotComposeUrl
+        }
+
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = "GET"
+        urlRequest.setValue("DeepL-Auth-Key \(apiKey)", forHTTPHeaderField: "Authorization")
+
+        let (data, response) = try await urlSession.data(for: urlRequest)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw TranslatorError.invalidHTTPResponse
+        }
+
+        switch httpResponse.statusCode {
+        case (200 ..< 300):
+            let decoded = try JSONDecoder().decode([DeeplLanguage].self, from: data)
+            let languages = Set(decoded.map { $0.language.lowercased() })
+            SourceLanguageSupportCache.shared.store(languages, for: identifier, apiKey: apiKey)
+            return languages
+        default:
+            let apiMessage = (try? JSONDecoder().decode(DeeplErrorResponse.self, from: data))?.message
+            throw TranslatorError.invalidHTTPStatus(httpResponse.statusCode, message: apiMessage)
+        }
+    }
 
     lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pleasantsoftware.PleasantTranslate", category: String(describing: Self.self))
 
@@ -272,6 +310,10 @@ class DeeplTranslator: Translator {
 
     private struct DeeplErrorResponse: Decodable {
         let message: String?
+    }
+
+    private struct DeeplLanguage: Decodable {
+        let language: String
     }
 }
 

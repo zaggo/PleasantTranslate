@@ -11,6 +11,13 @@ final class TestTranslator: Translator {
     static var displayName: String { NSLocalizedString("Test (Passthrough)", comment: "") }
     static var identifier: TranslatorIdentifier { "test.passthrough" }
     static let needsApiKey = false
+    static let supportsFallbackSourceLanguages = true
+    static let defaultSupportedSourceLanguages: Set<String> = ["en", "de", "fr", "sv", "nl", "es", "ja", "zh"]
+    nonisolated(unsafe) static var supportedSourceLanguagesOverride: Set<String>?
+
+    static func fetchSupportedSourceLanguages(apiKey: String, urlSession: URLSession) async throws -> Set<String>? {
+        supportedSourceLanguagesOverride ?? defaultSupportedSourceLanguages
+    }
 
     static let latencyDefaultsKey = "testTranslatorLatencyMs"
     static var defaultLatencyMs: Double {

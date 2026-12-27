@@ -121,6 +121,48 @@ class GoogleTranslator: Translator {
     let maxTranslationsPerRequest = 25
     let executeParallelRequests = true
     static let needsApiKey = true
+    static let supportsFallbackSourceLanguages = true
+
+    static func fetchSupportedSourceLanguages(apiKey: String, urlSession: URLSession) async throws -> Set<String>? {
+        if let cached = SourceLanguageSupportCache.shared.cachedLanguages(for: identifier, apiKey: apiKey) {
+            return cached
+        }
+
+        guard let url = URL(string: "https://translation.googleapis.com/language/translate/v2/languages") else {
+            throw TranslatorError.cannotComposeUrl
+        }
+
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = "GET"
+        urlRequest.setValue(apiKey, forHTTPHeaderField: "X-goog-api-key")
+
+        let (data, response) = try await urlSession.data(for: urlRequest)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw TranslatorError.invalidHTTPResponse
+        }
+
+        switch httpResponse.statusCode {
+        case (200 ..< 300):
+            let decoded = try JSONDecoder().decode(GoogleLanguagesResponse.self, from: data)
+            let languages = Set(decoded.data.languages.map { $0.language.lowercased() })
+            SourceLanguageSupportCache.shared.store(languages, for: identifier, apiKey: apiKey)
+            return languages
+        default:
+            throw TranslatorError.invalidHTTPStatus(httpResponse.statusCode)
+        }
+    }
+
+    private struct GoogleLanguagesResponse: Decodable {
+        let data: GoogleLanguagesWrapper
+    }
+
+    private struct GoogleLanguagesWrapper: Decodable {
+        let languages: [GoogleLanguage]
+    }
+
+    private struct GoogleLanguage: Decodable {
+        let language: String
+    }
 
     lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pleasantsoftware.PleasantTranslate", category: String(describing: Self.self))
 }

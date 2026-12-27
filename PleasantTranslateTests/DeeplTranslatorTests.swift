@@ -289,4 +289,32 @@ final class DeeplTranslatorTests: XCTestCase {
 
         XCTAssertNil(capturedBody?["context"])
     }
+
+    func testFetchSupportedSourceLanguagesDecodesDeeplLanguages() async throws {
+        var capturedURL: URL?
+        var capturedMethod: String?
+        var capturedAuth: String?
+
+        MockDeeplURLProtocol.requestHandler = { request in
+            capturedURL = request.url
+            capturedMethod = request.httpMethod
+            capturedAuth = request.value(forHTTPHeaderField: "Authorization")
+
+            let data = try JSONSerialization.data(withJSONObject: [
+                ["language": "DE", "name": "German"],
+                ["language": "ES", "name": "Spanish"]
+            ])
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+
+        let apiKey = "test-deepl-key-\(UUID().uuidString):fx"
+        let languages = try await DeeplTranslator.fetchSupportedSourceLanguages(apiKey: apiKey, urlSession: mockSession)
+
+        XCTAssertEqual(capturedMethod, "GET")
+        XCTAssertEqual(capturedURL?.absoluteString, "https://api-free.deepl.com/v2/languages?type=source")
+        XCTAssertEqual(capturedAuth, "DeepL-Auth-Key \(apiKey)")
+        XCTAssertEqual(languages, Set(["de", "es"]))
+        XCTAssertFalse(OpenAiTranslator.supportsFallbackSourceLanguages)
+        XCTAssertFalse(GeminiTranslator.supportsFallbackSourceLanguages)
+    }
 }

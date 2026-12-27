@@ -154,9 +154,26 @@ final class TestTranslatorTests: XCTestCase {
     }
 
     func testDefaultFallbackSourceLanguageCapabilities() async throws {
-        XCTAssertFalse(TestTranslator.supportsFallbackSourceLanguages)
-        let fetched = try await TestTranslator.fetchSupportedSourceLanguages(apiKey: "key", urlSession: .shared)
-        XCTAssertNil(fetched)
+        XCTAssertFalse(OpenAiTranslator.supportsFallbackSourceLanguages)
+        let openAiFetched = try await OpenAiTranslator.fetchSupportedSourceLanguages(apiKey: "key", urlSession: .shared)
+        XCTAssertNil(openAiFetched)
+
+        XCTAssertFalse(GeminiTranslator.supportsFallbackSourceLanguages)
+        let geminiFetched = try await GeminiTranslator.fetchSupportedSourceLanguages(apiKey: "key", urlSession: .shared)
+        XCTAssertNil(geminiFetched)
+    }
+
+    func testTestTranslatorSupportsFallbackLanguages() async throws {
+        XCTAssertTrue(TestTranslator.supportsFallbackSourceLanguages)
+        let defaultSet = try await TestTranslator.fetchSupportedSourceLanguages(apiKey: "", urlSession: .shared)
+        XCTAssertEqual(defaultSet, ["en", "de", "fr", "sv", "nl", "es", "ja", "zh"])
+
+        let previousOverride = TestTranslator.supportedSourceLanguagesOverride
+        defer { TestTranslator.supportedSourceLanguagesOverride = previousOverride }
+
+        TestTranslator.supportedSourceLanguagesOverride = ["en", "es"]
+        let overriddenSet = try await TestTranslator.fetchSupportedSourceLanguages(apiKey: "", urlSession: .shared)
+        XCTAssertEqual(overriddenSet, ["en", "es"])
     }
 
     func testSourceLanguageSupportCacheSeparatesTranslatorAndApiKey() {

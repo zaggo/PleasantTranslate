@@ -65,6 +65,21 @@ class FoundationModelsTranslator: Translator {
     let maxTranslationsPerRequest = 100
     let executeParallelRequests = false
     static let needsApiKey = false
+    static let supportsFallbackSourceLanguages = true
+
+    static func fetchSupportedSourceLanguages(apiKey: String, urlSession: URLSession) async throws -> Set<String>? {
+        let supported = await LanguageAvailability().supportedLanguages
+        var codes = Set<String>()
+        for language in supported {
+            if let code = language.languageCode?.identifier.lowercased() {
+                codes.insert(code)
+            } else {
+                codes.insert(language.maximalIdentifier.lowercased())
+            }
+            codes.insert(language.minimalIdentifier.lowercased())
+        }
+        return codes
+    }
 
     lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pleasantsoftware.PleasantTranslate", category: String(describing: Self.self))
 
