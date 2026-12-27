@@ -122,4 +122,88 @@ final class ParseSentencesProcessorTests: XCTestCase {
         XCTAssertEqual(s9.sources[safe: 2]?.lineIndex, 0)
         XCTAssertEqual(s9.sources[safe: 2]?.range, subtitles[safe: 6]?.lines[safe: 0]?.fullRange)
     }
+
+    func testInlineDashesInSubtitle() async throws {
+        let subtitles: [Subtitle] = [
+            .sample(withLines: [
+                "- It's the bloody Mandy and that boy. - Mum, where's",
+                "our presents? - Kensington, if theirs are here!"
+            ])
+        ]
+
+        let sentences: [Sentence] = try await processor.process(input: subtitles).extractSuccessResult()
+
+        XCTAssertEqual(sentences.count, 3)
+
+        let s0 = try XCTUnwrap(sentences[safe: 0])
+        XCTAssertEqual(s0.text.trimmed, "It's the bloody Mandy and that boy.")
+        XCTAssertEqual(s0.extras, .hyphened)
+        XCTAssertEqual(s0.sources.count, 1)
+        XCTAssertEqual(s0.sources[safe: 0]?.subtitleIndex, 0)
+        XCTAssertEqual(s0.sources[safe: 0]?.lineIndex, 0)
+        let r0 = try XCTUnwrap(s0.sources[safe: 0]?.range)
+        XCTAssertEqual(subtitles[safe: 0]?.lines[safe: 0]?[r0].trimmed, "It's the bloody Mandy and that boy.")
+
+        let s1 = try XCTUnwrap(sentences[safe: 1])
+        XCTAssertEqual(s1.text.trimmed, "Mum, where's our presents?")
+        XCTAssertEqual(s1.extras, .hyphened)
+        XCTAssertEqual(s1.sources.count, 2)
+        XCTAssertEqual(s1.sources[safe: 0]?.subtitleIndex, 0)
+        XCTAssertEqual(s1.sources[safe: 0]?.lineIndex, 0)
+        let r1a = try XCTUnwrap(s1.sources[safe: 0]?.range)
+        XCTAssertEqual(subtitles[safe: 0]?.lines[safe: 0]?[r1a].trimmed, "Mum, where's")
+        XCTAssertEqual(s1.sources[safe: 1]?.subtitleIndex, 0)
+        XCTAssertEqual(s1.sources[safe: 1]?.lineIndex, 1)
+        let r1b = try XCTUnwrap(s1.sources[safe: 1]?.range)
+        XCTAssertEqual(subtitles[safe: 0]?.lines[safe: 1]?[r1b].trimmed, "our presents?")
+
+        let s2 = try XCTUnwrap(sentences[safe: 2])
+        XCTAssertEqual(s2.text.trimmed, "Kensington, if theirs are here!")
+        XCTAssertEqual(s2.extras, .hyphened)
+        XCTAssertEqual(s2.sources.count, 1)
+        XCTAssertEqual(s2.sources[safe: 0]?.subtitleIndex, 0)
+        XCTAssertEqual(s2.sources[safe: 0]?.lineIndex, 1)
+        let r2 = try XCTUnwrap(s2.sources[safe: 0]?.range)
+        XCTAssertEqual(subtitles[safe: 0]?.lines[safe: 1]?[r2].trimmed, "Kensington, if theirs are here!")
+    }
+
+    func testTrailingDashBeforeNextLine() async throws {
+        let subtitles: [Subtitle] = [
+            .sample(withLines: [
+                "- Eat your truffle paste, darling. -",
+                "It tastes like mud. - It's a delicacy."
+            ])
+        ]
+
+        let sentences: [Sentence] = try await processor.process(input: subtitles).extractSuccessResult()
+
+        XCTAssertEqual(sentences.count, 3)
+
+        let s0 = try XCTUnwrap(sentences[safe: 0])
+        XCTAssertEqual(s0.text.trimmed, "Eat your truffle paste, darling.")
+        XCTAssertEqual(s0.extras, .hyphened)
+
+        let s1 = try XCTUnwrap(sentences[safe: 1])
+        XCTAssertEqual(s1.text.trimmed, "It tastes like mud.")
+        XCTAssertEqual(s1.extras, .hyphened)
+
+        let s2 = try XCTUnwrap(sentences[safe: 2])
+        XCTAssertEqual(s2.text.trimmed, "It's a delicacy.")
+        XCTAssertEqual(s2.extras, .hyphened)
+    }
+
+    func testMidSentenceDashIsNotSplit() async throws {
+        let subtitles: [Subtitle] = [
+            .sample(withLines: ["These are my brothers - all 40 of them."]),
+            .sample(withLines: ["- It won't - he's forgotten about us!"])
+        ]
+
+        let sentences: [Sentence] = try await processor.process(input: subtitles).extractSuccessResult()
+
+        XCTAssertEqual(sentences.count, 2)
+        XCTAssertEqual(sentences[safe: 0]?.text.trimmed, "These are my brothers - all 40 of them.")
+        XCTAssertEqual(sentences[safe: 0]?.extras, [])
+        XCTAssertEqual(sentences[safe: 1]?.text.trimmed, "It won't - he's forgotten about us!")
+        XCTAssertEqual(sentences[safe: 1]?.extras, .hyphened)
+    }
 }
