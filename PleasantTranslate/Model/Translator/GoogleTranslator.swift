@@ -28,6 +28,7 @@ import os
 class GoogleTranslator: Translator {    
     static var displayName: String { NSLocalizedString("Google Translate", comment: "") }
     static var identifier: TranslatorIdentifier { "google" }
+    static var supportsInlineFormattingTags: Bool { true }
 
     // MARK: - Initialization
     required init(apiKey: String, sourceLanguage: String, targetLanguage: String, glossary: [String: String], progress: Progress) throws {
@@ -46,11 +47,12 @@ class GoogleTranslator: Translator {
 
         var result = TranslationBatch()
         for request in batch {
+            let hasFormattingTags = FormattingTagHelper.containsFormattingTags(request.sentence.text)
             var queryItems = [URLQueryItem]()
             queryItems.append(URLQueryItem(name: "q", value: request.sentence.text))
             queryItems.append(URLQueryItem(name: "target", value: targetLanguage))
             queryItems.append(URLQueryItem(name: "source", value: sourceLanguage))
-            queryItems.append(URLQueryItem(name: "format", value: "text"))
+            queryItems.append(URLQueryItem(name: "format", value: hasFormattingTags ? "html" : "text"))
             queryItems.append(URLQueryItem(name: "model", value: "base"))
             urlComponents.queryItems = queryItems
             
@@ -75,7 +77,10 @@ class GoogleTranslator: Translator {
                     throw TranslatorError.noTranslation
                 }
                 
-                let translatedSentence = request.sentence.translate(with: translation)
+                let finalTranslation = hasFormattingTags
+                    ? FormattingTagHelper.unescapeBasicHtmlEntities(in: translation)
+                    : translation
+                let translatedSentence = request.sentence.translate(with: finalTranslation)
                 result.append(.init(index: request.index,
                                     sentence: translatedSentence,
                                     originalCharacterCount: request.originalCharacterCount))

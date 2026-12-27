@@ -62,6 +62,7 @@ protocol Translator: AnyObject, Identifiable {
     func detectTranslationContext(filename: String?, sampleLines: [String]) async throws -> String
 
     static var supportsFallbackSourceLanguages: Bool { get }
+    static var supportsInlineFormattingTags: Bool { get }
     static func fetchSupportedSourceLanguages(apiKey: String, urlSession: URLSession) async throws -> Set<String>?
 
     static var modelIdentifierForSupportCache: String { get }
@@ -92,6 +93,7 @@ extension Translator {
 // MARK: Default Fallback Source Language Capabilities
 extension Translator {
     static var supportsFallbackSourceLanguages: Bool { false }
+    static var supportsInlineFormattingTags: Bool { false }
 
     static func fetchSupportedSourceLanguages(apiKey: String, urlSession: URLSession) async throws -> Set<String>? {
         nil
@@ -177,8 +179,11 @@ extension Translator {
                                                              originalCharacterCount: sentence.text.count))
                 progress.completedUnitCount += 1
             } else {
+                let requestSentence = (!Self.supportsInlineFormattingTags && FormattingTagHelper.containsFormattingTags(sentence.text))
+                    ? sentence.translate(with: FormattingTagHelper.stripFormattingTags(from: sentence.text))
+                    : sentence
                 translationBatch.append(TranslationRequest(index: index,
-                                                           sentence: sentence,
+                                                           sentence: requestSentence,
                                                            originalCharacterCount: sentence.text.count))
                 if translationBatch.count >= maxTranslationsPerRequest {
                     translationBatches.append(translationBatch)

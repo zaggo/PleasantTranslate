@@ -43,6 +43,7 @@
 		A200001C2F00000100000001 /* TargetLanguageHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200001B2F00000100000001 /* TargetLanguageHandlerTests.swift */; };
 		A20000202F00000100000001 /* ImportProcessorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200001F2F00000100000001 /* ImportProcessorTests.swift */; };
 		A20000242F00000100000001 /* FormattingTagHelperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000232F00000100000001 /* FormattingTagHelperTests.swift */; };
+		A20000262F00000100000001 /* TranslatorTagHandlingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000252F00000100000001 /* TranslatorTagHandlingTests.swift */; };
 		E2ADE070296789A600851A01 /* PrewashChangesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE06F296789A600851A01 /* PrewashChangesView.swift */; };
 		E2ADE072296789F000851A01 /* PrewashProcessor+SampleData.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE071296789F000851A01 /* PrewashProcessor+SampleData.swift */; };
 		E2ADE07429678A5800851A01 /* PrewashSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE07329678A5800851A01 /* PrewashSettingsView.swift */; };
@@ -203,6 +204,7 @@
 		A200001B2F00000100000001 /* TargetLanguageHandlerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TargetLanguageHandlerTests.swift; sourceTree = "<group>"; };
 		A200001F2F00000100000001 /* ImportProcessorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportProcessorTests.swift; sourceTree = "<group>"; };
 		A20000232F00000100000001 /* FormattingTagHelperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormattingTagHelperTests.swift; sourceTree = "<group>"; };
+		A20000252F00000100000001 /* TranslatorTagHandlingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslatorTagHandlingTests.swift; sourceTree = "<group>"; };
 		E2ADE06F296789A600851A01 /* PrewashChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrewashChangesView.swift; sourceTree = "<group>"; };
 		E2ADE071296789F000851A01 /* PrewashProcessor+SampleData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PrewashProcessor+SampleData.swift"; sourceTree = "<group>"; };
 		E2ADE07329678A5800851A01 /* PrewashSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrewashSettingsView.swift; sourceTree = "<group>"; };
@@ -472,6 +474,7 @@
 				A100000B2F00000100000001 /* DeeplTranslatorTests.swift */,
 				A100000D2F00000100000001 /* TranslationContextTests.swift */,
 				A10000112F00000100000001 /* GoogleTranslatorTests.swift */,
+				A20000252F00000100000001 /* TranslatorTagHandlingTests.swift */,
 			);
 			path = PleasantTranslateTests;
 			sourceTree = "<group>";
@@ -895,6 +898,7 @@
 				A100000C2F00000100000001 /* DeeplTranslatorTests.swift in Sources */,
 				A100000E2F00000100000001 /* TranslationContextTests.swift in Sources */,
 				A10000122F00000100000001 /* GoogleTranslatorTests.swift in Sources */,
+				A20000262F00000100000001 /* TranslatorTagHandlingTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

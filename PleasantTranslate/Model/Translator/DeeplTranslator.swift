@@ -69,6 +69,7 @@ enum DeeplFormality: String, CaseIterable, Identifiable {
 class DeeplTranslator: Translator {
     static var displayName: String { NSLocalizedString("DeepL", comment: "") }
     static var identifier: TranslatorIdentifier { "deepl" }
+    static var supportsInlineFormattingTags: Bool { true }
 
     static let modelTypeDefaultsKey = "deeplTranslatorModelType"
     static let formalityDefaultsKey = "deeplTranslatorFormality"
@@ -175,6 +176,7 @@ class DeeplTranslator: Translator {
         contextParts.append(contentsOf: recentContext)
         let contextString = contextParts.isEmpty ? nil : contextParts.joined(separator: "\n")
 
+        let hasFormattingTags = batch.contains { FormattingTagHelper.containsFormattingTags($0.sentence.text) }
         let body = DeepLBody(
             text: batch.map { $0.sentence.text },
             source_lang: sourceLanguage.uppercased(),
@@ -183,7 +185,8 @@ class DeeplTranslator: Translator {
             model_type: modelType.apiValue,
             formality: formality.apiValue,
             style_id: styleId,
-            context: contextString
+            context: contextString,
+            tag_handling: hasFormattingTags ? "html" : nil
         )
 
         var urlRequest = URLRequest(url: apiUrl)
@@ -296,6 +299,7 @@ class DeeplTranslator: Translator {
         let formality: String?
         let style_id: String?
         let context: String?
+        let tag_handling: String?
     }
 
     private struct DeeplResponse: Decodable {

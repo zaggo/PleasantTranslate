@@ -101,6 +101,7 @@ enum GeminiBatchSizeOption: Int, CaseIterable, Identifiable {
 class GeminiTranslator: Translator {
     static var displayName: String { NSLocalizedString("Gemini", comment: "") }
     static var identifier: TranslatorIdentifier { "gemini" }
+    static var supportsInlineFormattingTags: Bool { true }
 
     static let modelDefaultsKey = "geminiTranslatorModel"
     static let cachedModelsDefaultsKey = "geminiCachedModels"
@@ -358,6 +359,10 @@ class GeminiTranslator: Translator {
             - Preserve quotation marks and sentence-ending punctuation appropriately for \(targetLanguage).
             - Return one item in `translations` for every item in `items`, preserving each item's exact `index` integer.
             """
+
+        if batch.contains(where: { FormattingTagHelper.containsFormattingTags($0.sentence.text) }) {
+            systemPrompt += "\n- Preserve any inline HTML formatting tags (<i>, </i>, <b>, </b>, <u>, </u>) around the corresponding translated words or phrases; do not add, remove, or translate the tags themselves."
+        }
 
         if let trimmedContext = translationContext?.trimmingCharacters(in: .whitespacesAndNewlines),
            !trimmedContext.isEmpty {
