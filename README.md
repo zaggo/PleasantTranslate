@@ -42,6 +42,26 @@ The worst case is finally in subtitles #14 & #15. The sentence runs not only ove
 ## The solution
 PleasantTranslate tries to solve these problems by importing a SRT file, parsing its contents (to split the language from the time codes and other meta data), joining the sentences before translation and splitting the translated sentences back up after. Finally it adds the time codes and meta data back in, before writing the completed translation back in a SRT file.
 
+## What's New in v2.0
+
+PleasantTranslate v2.0 is a major release that expands language coverage, adds modern AI and on-device translation backends, improves subtitle formatting fidelity, and fixes key pipeline bugs:
+
+- **17 Target Languages**: Expanded from 3 to 17 target languages (`Chinese`, `Czech`, `Danish`, `Dutch`, `English`, `Finnish`, `French`, `German`, `Hungarian`, `Italian`, `Japanese`, `Norwegian`, `Polish`, `Portuguese`, `Slovak`, `Spanish`, `Swedish`).
+- **Generic / Fallback Source Languages**: In addition to the 5 dedicated source languages (`English`, `German`, `French`, `Swedish`, `Dutch`), you can now pick any language supported by Apple's `NaturalLanguage` framework (labeled `(Generic)`), with live backend support verification and cached `✓` / `✕` support badges.
+- **New & Upgraded Translation Services**:
+  - **OpenAI** (reworked): Structured JSON outputs, selectable model picker with live refresh, streaming progress updates, and token/cost estimation & tracking.
+  - **Gemini** *(New)*: Google Gemini API support with live model discovery, configurable thinking mode and batch size, and token/cost estimation & tracking.
+  - **Apple (on Device)** *(New, macOS 26.0+)*: Offline, privacy-friendly translation using Apple's on-device `Translation` framework — no API key required.
+  - **DeepL** *(Upgraded)*: Automatic Free/Pro endpoint detection, configurable **Model Type**, **Formality**, and optional **Style ID**.
+- **Translation Context**: Provide genre presets, custom instructions, or automatic context detection (`Auto (Detect)` on OpenAI and Gemini) to improve tone, register, and consistency (`DeepL`, `OpenAI`, `Gemini`).
+- **Inline HTML Formatting Preservation**: New **HTML Tags** menu in `Import` (`Purge`, `Keep <i>, <b>, <u> (Experimental)`, `Don't Purge`) with tag-aware sentence parsing, translation, and line splitting.
+- **Glossary Management**: Added a **Clear** button (with confirmation) in `Translate` settings, and automatic glossary reset when switching languages or translation services.
+- **Important Bugfixes**:
+  - Properly split inline dialogue dashes in `Parse Sentences`.
+  - Remove multi-line closed captions in `Purge CC` and persist PurgeCC patterns across saved `.srtproj` files.
+  - Rebalance split translation lines and preserve per-subtitle line offsets in `Split Translations`.
+  - Fixed pipeline concurrency races, progress double-counting, request timeouts for large LLM batches, memory leaks, and removed API key logging.
+
 ### Step by step
 After launching PleasantTranslate (and/or creating a new document), you'll see a window:
 ![PleasantTranslate document window](readmeAssets/p1.png)
@@ -53,11 +73,21 @@ The basic settings for the project can be made above the `Import` step in the si
 
 ![Settings](readmeAssets/p2.png)
 
-Currently it's possible to select the following languages as `Source Language`: `English`, `German`, `French`, `Swedish`, `Dutch`. (It's relatively easy to extend this list as long as the translation service and Apple's NaturalLanguage SDK support the language. See the source code or contact me for more information).
+**Source Languages:**
+PleasantTranslate provides dedicated `Source Language` handlers with language-specific prewash rules for `English`, `German`, `French`, `Swedish`, and `Dutch`.
 
-Supported translation services are currently `DeepL` and `Google Translate`. You must have at least one API Key from the chosen translation service! I strongly recommend `DeepL` as translation service.
+For translators that support fallback source languages (`DeepL`, `Google Translate`, `OpenAI`, `Gemini`, and `Apple (on Device)`), the menu also lists all additional languages supported by Apple's `NaturalLanguage` framework, labeled **`(Generic)`**. Choosing a `(Generic)` fallback language uses default prewash rules (such as `…`/`...` continuation ellipses and `♪` removal) instead of language-specific rules. Because not every translation backend supports every language pair, PleasantTranslate verifies backend support before translating and displays cached **`✓`** (supported) or **`✕`** (unsupported) badges in the menu, along with a **Re-check Language Support** button in the sidebar.
 
-As target language, you can currently choose between `English`, `German` and `Japanese`. As with the `Source Language`s, it's relatively easy to add more target languages (if you are a developer), as long as the language is supported by the translation service and Apple's NaturalLanguage SDK.
+**Translation Services:**
+Currently supported translation services are:
+- **`DeepL`** (API key required; automatic Free/Pro endpoint detection)
+- **`Google Translate`** (API key required)
+- **`OpenAI`** (API key required)
+- **`Gemini`** (API key required)
+- **`Apple (on Device)`** (macOS 26.0+, no API key required)
+
+**Target Languages:**
+You can choose between 17 target languages: `Chinese`, `Czech`, `Danish`, `Dutch`, `English`, `Finnish`, `French`, `German`, `Hungarian`, `Italian`, `Japanese`, `Norwegian`, `Polish`, `Portuguese`, `Slovak`, `Spanish`, and `Swedish`. (If you are a developer, it's straightforward to add more target languages as long as the translation service and Apple's NaturalLanguage SDK support them.)
 
 #### Import
 Click on the `Import` step to open it's details:
@@ -72,7 +102,10 @@ After importing an SRT file, it's contents are shown on the right side of the wi
 
 Most SRT files follow the convention to contain a 2-letter language code in their file names. E.g. `test.en.srt` (`en` for `English`). If PleasantTranslate recognizes a supported source language in the file name, it automatically adjusts the `Source Language` setting of the document (see above).
 
-When reading the SRT file, PleasantTranslate can automatically adjust `cr` `nl` line breaks and purge any `html` tags from the subtitles (which most likely would mess up the translation). Its possible to disable both options but its recommended to leave those switches on.
+When reading the SRT file, PleasantTranslate can automatically normalize `cr` `nl` line breaks and handle HTML tags in the subtitles using the **HTML Tags** menu:
+- **Purge** *(default)*: Strips all HTML tags so they don't interfere with translation.
+- **Keep `<i>`, `<b>`, `<u>` (Experimental)**: Preserves basic inline formatting tags (`<i>`, `<b>`, `<u>`) through sentence parsing, supported translators (`DeepL`, `Google Translate`, `OpenAI`, `Gemini`), and tag-aware line splitting.
+- **Don't Purge**: Leaves HTML tags untouched.
 
 #### Parse SRT
 Click on the `Parse SRT` step to open its settings. Click on `Process` to parse the imported SRT file:
@@ -121,20 +154,28 @@ This step uses Apple's NaturalLanguage SDK and some additional logic to join the
 ![Parse Sentences](readmeAssets/p11.png)
 
 #### Translate
-This step uses an online translation service to translate the sentences, extracted from the subtitle file.
+This step translates the sentences extracted from the subtitle file using the selected translation service.
 
-You can currently choose from two services: `DeepL` and `Google Translate`. 
+You can choose from `DeepL`, `Google Translate`, `OpenAI`, `Gemini`, and `Apple (on Device)` (on macOS 26.0+).
 
-**IMPORTANT: You must have a valid API key for the translation service you use!** You can get the API Keys on the websites of the services (there are free tiers available on both of them).
-
-I recommend `DeepL`, since the quality of the translations is much better and their free tier API Key doesn't automatically switch to a paid tier.
+**API Keys:** Cloud services (`DeepL`, `Google Translate`, `OpenAI`, `Gemini`) require a valid API key. Click on `API Key` to enter one (or more) API keys for the selected translation service (the `name` field helps you keep track of multiple keys). API keys are stored securely in the system keychain and shared across all PleasantTranslate documents on your Mac. `Apple (on Device)` runs locally using Apple's `Translation` framework and does not require an API key.
 
 ![Translate](readmeAssets/p12.png)
 
+Depending on the selected service, additional options appear in the `Translate` settings:
+- **DeepL**: Choose the **Model Type**, **Formality**, and an optional **Style ID**. Pro vs. Free API endpoints are detected automatically from your key.
+- **OpenAI**: Select a model (with live model list refresh), stream live progress during translation, and view estimated/actual token usage and cost.
+- **Gemini**: Select a model (with live model list refresh), configure **Thinking** mode and **Batch Size**, and view estimated/actual token usage and cost.
 
-Click on `API Key` to enter one (or more) API Key(s) for the selected translation service (the `name` field is just there to help you to keep track of the entered API Keys). The API keys are stored securely in the systems keychain and are shared between all PleasantTranslate documents on your computer.
+**Translation Context (`DeepL`, `OpenAI`, `Gemini`):**
+To help the translator match the tone, register, and terminology of your video, you can set a **Context** mode:
+- **Off**: No extra context is sent.
+- **Auto (Detect)** *(OpenAI & Gemini only)*: Analyzes the filename and opening subtitle lines (automatically on translate, or manually via **Detect**) to generate an editable summary of the title, genre, setting, and speaker tone.
+- **Genre Presets**: Choose from `Drama`, `Comedy`, `Sitcom`, `Action`, `Romance`, `Thriller`, `Sci-Fi / Fantasy`, `Horror`, `Documentary`, or `Animation`.
+- **Custom**: Enter your own free-form context instructions (e.g., `"1970s British sitcom, informal..."`).
 
-PleasantTranslate automatically creates a glossary during translation and uses this glossary on subsequent translations of the same document. Even if a new (or edited) SRT file is imported or one of the previous steps is changed. That way, PleasantTranslate minimizes accessing the translation service as much as possible (i.e. translating the same sentence twice in the same document only will call the translation service once).
+**Glossary:**
+PleasantTranslate automatically builds a per-document glossary during translation and reuses it on subsequent runs—even if a modified SRT file is imported or an earlier step changes—so identical sentences are not translated twice. You can clear the cached glossary at any time using the **Clear** button, and it resets automatically if you change the source/target language or translation service.
 
 #### Split Translations
 After translation, the translated sentences are needed to be split again in order to be rejoined with the respective subtitle time codes.
