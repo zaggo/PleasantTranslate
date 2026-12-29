@@ -44,6 +44,10 @@
 		A20000202F00000100000001 /* ImportProcessorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200001F2F00000100000001 /* ImportProcessorTests.swift */; };
 		A20000242F00000100000001 /* FormattingTagHelperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000232F00000100000001 /* FormattingTagHelperTests.swift */; };
 		A20000262F00000100000001 /* TranslatorTagHandlingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000252F00000100000001 /* TranslatorTagHandlingTests.swift */; };
+		A30000022F00000100000001 /* MkvSubtitleReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000012F00000100000001 /* MkvSubtitleReaderTests.swift */; };
+		A30000052F00000100000001 /* MkvSubtitleTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000042F00000100000001 /* MkvSubtitleTrack.swift */; };
+		A30000082F00000100000001 /* EbmlReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000072F00000100000001 /* EbmlReader.swift */; };
+		A300000A2F00000100000001 /* MkvSubtitleReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000092F00000100000001 /* MkvSubtitleReader.swift */; };
 		E2ADE070296789A600851A01 /* PrewashChangesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE06F296789A600851A01 /* PrewashChangesView.swift */; };
 		E2ADE072296789F000851A01 /* PrewashProcessor+SampleData.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE071296789F000851A01 /* PrewashProcessor+SampleData.swift */; };
 		E2ADE07429678A5800851A01 /* PrewashSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2ADE07329678A5800851A01 /* PrewashSettingsView.swift */; };
@@ -205,6 +209,10 @@
 		A200001F2F00000100000001 /* ImportProcessorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportProcessorTests.swift; sourceTree = "<group>"; };
 		A20000232F00000100000001 /* FormattingTagHelperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormattingTagHelperTests.swift; sourceTree = "<group>"; };
 		A20000252F00000100000001 /* TranslatorTagHandlingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslatorTagHandlingTests.swift; sourceTree = "<group>"; };
+		A30000012F00000100000001 /* MkvSubtitleReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MkvSubtitleReaderTests.swift; sourceTree = "<group>"; };
+		A30000042F00000100000001 /* MkvSubtitleTrack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MkvSubtitleTrack.swift; sourceTree = "<group>"; };
+		A30000072F00000100000001 /* EbmlReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EbmlReader.swift; sourceTree = "<group>"; };
+		A30000092F00000100000001 /* MkvSubtitleReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MkvSubtitleReader.swift; sourceTree = "<group>"; };
 		E2ADE06F296789A600851A01 /* PrewashChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrewashChangesView.swift; sourceTree = "<group>"; };
 		E2ADE071296789F000851A01 /* PrewashProcessor+SampleData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PrewashProcessor+SampleData.swift"; sourceTree = "<group>"; };
 		E2ADE07329678A5800851A01 /* PrewashSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrewashSettingsView.swift; sourceTree = "<group>"; };
@@ -475,6 +483,7 @@
 				A100000D2F00000100000001 /* TranslationContextTests.swift */,
 				A10000112F00000100000001 /* GoogleTranslatorTests.swift */,
 				A20000252F00000100000001 /* TranslatorTagHandlingTests.swift */,
+				A30000012F00000100000001 /* MkvSubtitleReaderTests.swift */,
 			);
 			path = PleasantTranslateTests;
 			sourceTree = "<group>";
@@ -522,6 +531,7 @@
 				E2DF8188296474E100B9483E /* SourceLanguageHandler */,
 				E2DF81972964754D00B9483E /* TargetLanguageHandler */,
 				E2DF81A8296488A900B9483E /* Translator */,
+				A30000032F00000100000001 /* MKV */,
 			);
 			path = Model;
 			sourceTree = "<group>";
@@ -582,6 +592,23 @@
 			path = Translator;
 			sourceTree = "<group>";
 		};
+		A30000032F00000100000001 /* MKV */ = {
+			isa = PBXGroup;
+			children = (
+				A30000042F00000100000001 /* MkvSubtitleTrack.swift */,
+			);
+			path = MKV;
+			sourceTree = "<group>";
+		};
+		A30000062F00000100000001 /* MKV */ = {
+			isa = PBXGroup;
+			children = (
+				A30000072F00000100000001 /* EbmlReader.swift */,
+				A30000092F00000100000001 /* MkvSubtitleReader.swift */,
+			);
+			path = MKV;
+			sourceTree = "<group>";
+		};
 		E2DF81B32964910F00B9483E /* Service */ = {
 			isa = PBXGroup;
 			children = (
@@ -592,6 +619,7 @@
 				E2DF81C52964A7F700B9483E /* Color+Semantic.swift */,
 				E2DF81E92965A5F500B9483E /* SafeDecoding.swift */,
 				E2DF81FA2965C04800B9483E /* DisplayableOption.swift */,
+				A30000062F00000100000001 /* MKV */,
 			);
 			path = Service;
 			sourceTree = "<group>";
@@ -861,6 +889,9 @@
 				E2B3FBB52972C4AA00722217 /* PleasantTranslateDocument+ViewModel.swift in Sources */,
 				E2DF820B2965EC6400B9483E /* SubtitlesView.swift in Sources */,
 				E2DF819D2964766100B9483E /* Subtitle.swift in Sources */,
+				A30000052F00000100000001 /* MkvSubtitleTrack.swift in Sources */,
+				A30000082F00000100000001 /* EbmlReader.swift in Sources */,
+				A300000A2F00000100000001 /* MkvSubtitleReader.swift in Sources */,
 				A20000222F00000100000001 /* FormattingTagHelper.swift in Sources */,
 				E2DF81F72965BF8800B9483E /* TranslatorMenu.swift in Sources */,
 				E2DF81AC296488CA00B9483E /* GoogleTranslator.swift in Sources */,
@@ -899,6 +930,7 @@
 				A100000E2F00000100000001 /* TranslationContextTests.swift in Sources */,
 				A10000122F00000100000001 /* GoogleTranslatorTests.swift in Sources */,
 				A20000262F00000100000001 /* TranslatorTagHandlingTests.swift in Sources */,
+				A30000022F00000100000001 /* MkvSubtitleReaderTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

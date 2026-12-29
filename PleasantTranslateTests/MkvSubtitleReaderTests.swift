@@ -1,0 +1,310 @@
+//
+//  MkvSubtitleReaderTests.swift
+//  PleasantTranslateTests
+//
+//  Created by Eberhard Rensch on 29.12.26.
+//
+//  Copyright © 2026 Pleasant Software, Freiburg
+//
+//  This file is part of PleasantTranslate.
+//
+//  PleasantTranslate is free software: you can redistribute it and/or modify
+//  it under the terms of the GNU General Public License as published by
+//  the Free Software Foundation, either version 3 of the License, or
+//  any later version.
+//
+//  PleasantTranslate is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+//  GNU General Public License for more details.
+//
+//  You should have received a copy of the GNU General Public License
+//  along with PleasantTranslate. If not, see <http://www.gnu.org/licenses/>.
+//
+
+import XCTest
+@testable import PleasantTranslate
+
+final class MkvSubtitleReaderTests: XCTestCase {
+    private var tempFiles: [URL] = []
+
+    override func tearDown() {
+        for url in tempFiles {
+            try? FileManager.default.removeItem(at: url)
+        }
+        tempFiles.removeAll()
+        super.tearDown()
+    }
+
+    // MARK: - EBML Binary Builder Helpers
+
+    private func makeTempFile(data: Data, ext: String = "mkv") throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension(ext)
+        try data.write(to: url)
+        tempFiles.append(url)
+        return url
+    }
+
+    private func encodeElementID(_ id: UInt32) -> Data {
+        if id <= 0xFF {
+            return Data([UInt8(id)])
+        } else if id <= 0xFFFF {
+            return Data([UInt8((id >> 8) & 0xFF), UInt8(id & 0xFF)])
+        } else if id <= 0xFF_FFFF {
+            return Data([
+                UInt8((id >> 16) & 0xFF),
+                UInt8((id >> 8) & 0xFF),
+                UInt8(id & 0xFF)
+            ])
+        } else {
+            return Data([
+                UInt8((id >> 24) & 0xFF),
+                UInt8((id >> 16) & 0xFF),
+                UInt8((id >> 8) & 0xFF),
+                UInt8(id & 0xFF)
+            ])
+        }
+    }
+
+    private func encodeVint(_ value: UInt64) -> Data {
+        if value < 0x7F {
+            return Data([UInt8(value) | 0x80])
+        } else if value < 0x3FFF {
+            let v = UInt16(value) | 0x4000
+            return Data([UInt8(v >> 8), UInt8(v & 0xFF)])
+        } else if value < 0x1F_FFFF {
+            let v = UInt32(value) | 0x20_0000
+            return Data([UInt8((v >> 16) & 0xFF), UInt8((v >> 8) & 0xFF), UInt8(v & 0xFF)])
+        } else {
+            let v = UInt32(value) | 0x1000_0000
+            return Data([
+                UInt8((v >> 24) & 0xFF),
+                UInt8((v >> 16) & 0xFF),
+                UInt8((v >> 8) & 0xFF),
+                UInt8(v & 0xFF)
+            ])
+        }
+    }
+
+    private func makeEbmlElement(id: UInt32, payload: Data) -> Data {
+        var data = encodeElementID(id)
+        data.append(encodeVint(UInt64(payload.count)))
+        data.append(payload)
+        return data
+    }
+
+    private func encodeUInt(_ value: UInt64) -> Data {
+        if value == 0 {
+            return Data([0])
+        }
+        var bytes: [UInt8] = []
+        var remaining = value
+        while remaining > 0 {
+            bytes.insert(UInt8(remaining & 0xFF), at: 0)
+            remaining >>= 8
+        }
+        return Data(bytes)
+    }
+
+    private func makeEbmlHeader(docType: String = "matroska") -> Data {
+        let docTypeElem = makeEbmlElement(id: 0x4282, payload: Data(docType.utf8))
+        return makeEbmlElement(id: 0x1A45DFA3, payload: docTypeElem)
+    }
+
+    private func makeTrackEntry(
+        trackNumber: UInt64,
+        trackUID: UInt64? = nil,
+        trackType: UInt64 = 0x11,
+        codecID: String,
+        name: String? = nil,
+        language: String? = nil,
+        isDefault: Bool? = nil,
+        isForced: Bool? = nil
+    ) -> Data {
+        var payload = Data()
+        payload.append(makeEbmlElement(id: 0xD7, payload: encodeUInt(trackNumber)))
+        if let trackUID {
+            payload.append(makeEbmlElement(id: 0x73C5, payload: encodeUInt(trackUID)))
+        }
+        payload.append(makeEbmlElement(id: 0x83, payload: encodeUInt(trackType)))
+        if let isDefault {
+            payload.append(makeEbmlElement(id: 0x88, payload: encodeUInt(isDefault ? 1 : 0)))
+        }
+        if let isForced {
+            payload.append(makeEbmlElement(id: 0x55AA, payload: encodeUInt(isForced ? 1 : 0)))
+        }
+        if let name {
+            payload.append(makeEbmlElement(id: 0x536E, payload: Data(name.utf8)))
+        }
+        if let language {
+            payload.append(makeEbmlElement(id: 0x22B59C, payload: Data(language.utf8)))
+        }
+        payload.append(makeEbmlElement(id: 0x86, payload: Data(codecID.utf8)))
+        return makeEbmlElement(id: 0xAE, payload: payload)
+    }
+
+    private func makeInfoElement(timestampScale: UInt64 = 1_000_000) -> Data {
+        let scaleElem = makeEbmlElement(id: 0x2AD7B1, payload: encodeUInt(timestampScale))
+        return makeEbmlElement(id: 0x1549A966, payload: scaleElem)
+    }
+
+    private func makeSeekEntry(targetID: UInt32, position: UInt64) -> Data {
+        var payload = Data()
+        payload.append(makeEbmlElement(id: 0x53AB, payload: encodeElementID(targetID)))
+        payload.append(makeEbmlElement(id: 0x53AC, payload: encodeUInt(position)))
+        return makeEbmlElement(id: 0x4DBB, payload: payload)
+    }
+
+    // MARK: - Tests
+
+    func testScanTracksWithSeekHeadFindsTextAndImageTracks() throws {
+        let infoData = makeInfoElement(timestampScale: 1_000_000)
+        let track1 = makeTrackEntry(
+            trackNumber: 1,
+            trackUID: 101,
+            codecID: "S_TEXT/UTF8",
+            name: "English Full",
+            language: "eng",
+            isDefault: true,
+            isForced: false
+        )
+        let track2 = makeTrackEntry(
+            trackNumber: 2,
+            trackUID: 102,
+            codecID: "S_TEXT/ASS",
+            language: "ger",
+            isDefault: false,
+            isForced: true
+        )
+        let track3 = makeTrackEntry(
+            trackNumber: 3,
+            trackUID: 103,
+            codecID: "S_HDMV/PGS",
+            language: "jpn",
+            isDefault: false,
+            isForced: false
+        )
+        var tracksPayload = Data()
+        tracksPayload.append(track1)
+        tracksPayload.append(track2)
+        tracksPayload.append(track3)
+        let tracksData = makeEbmlElement(id: 0x1654AE6B, payload: tracksPayload)
+
+        // Build SeekHead with exact offsets relative to Segment data start.
+        // We iterate once with placeholder positions to know SeekHead size, then rebuild.
+        let placeholderSeekHead = makeEbmlElement(
+            id: 0x114D9B74,
+            payload: makeSeekEntry(targetID: 0x1549A966, position: 100)
+                + makeSeekEntry(targetID: 0x1654AE6B, position: 200)
+        )
+        let infoOffset = UInt64(placeholderSeekHead.count)
+        let tracksOffset = infoOffset + UInt64(infoData.count)
+        let seekHead = makeEbmlElement(
+            id: 0x114D9B74,
+            payload: makeSeekEntry(targetID: 0x1549A966, position: infoOffset)
+                + makeSeekEntry(targetID: 0x1654AE6B, position: tracksOffset)
+        )
+        XCTAssertEqual(seekHead.count, placeholderSeekHead.count)
+
+        var segmentPayload = Data()
+        segmentPayload.append(seekHead)
+        segmentPayload.append(infoData)
+        segmentPayload.append(tracksData)
+
+        var fileData = makeEbmlHeader()
+        fileData.append(makeEbmlElement(id: 0x18538067, payload: segmentPayload))
+
+        let url = try makeTempFile(data: fileData)
+        let tracks = try MkvSubtitleReader.scanTracks(from: url)
+
+        XCTAssertEqual(tracks.count, 3)
+        XCTAssertEqual(tracks.map(\.codec.isTextSupported), [true, true, false])
+
+        XCTAssertEqual(tracks[0].trackNumber, 1)
+        XCTAssertEqual(tracks[0].trackUID, 101)
+        XCTAssertEqual(tracks[0].codecID, "S_TEXT/UTF8")
+        XCTAssertEqual(tracks[0].codec, .srt)
+        XCTAssertEqual(tracks[0].name, "English Full")
+        XCTAssertEqual(tracks[0].language, "eng")
+        XCTAssertTrue(tracks[0].isDefault)
+        XCTAssertFalse(tracks[0].isForced)
+
+        XCTAssertEqual(tracks[1].trackNumber, 2)
+        XCTAssertEqual(tracks[1].trackUID, 102)
+        XCTAssertEqual(tracks[1].codecID, "S_TEXT/ASS")
+        XCTAssertEqual(tracks[1].codec, .ass)
+        XCTAssertEqual(tracks[1].language, "ger")
+        XCTAssertFalse(tracks[1].isDefault)
+        XCTAssertTrue(tracks[1].isForced)
+
+        XCTAssertEqual(tracks[2].trackNumber, 3)
+        XCTAssertEqual(tracks[2].trackUID, 103)
+        XCTAssertEqual(tracks[2].codecID, "S_HDMV/PGS")
+        XCTAssertEqual(tracks[2].codec, .pgs)
+        XCTAssertEqual(tracks[2].language, "jpn")
+    }
+
+    func testScanTracksWithoutSeekHeadFallsBackToSequentialScan() throws {
+        let infoData = makeInfoElement(timestampScale: 1_000_000)
+        let track1 = makeTrackEntry(
+            trackNumber: 1,
+            codecID: "S_TEXT/UTF8",
+            language: "eng",
+            isDefault: true
+        )
+        let tracksData = makeEbmlElement(id: 0x1654AE6B, payload: track1)
+        let clusterData = makeEbmlElement(
+            id: 0x1F43B675,
+            payload: makeEbmlElement(id: 0xE7, payload: encodeUInt(0))
+        )
+
+        var segmentPayload = Data()
+        segmentPayload.append(infoData)
+        segmentPayload.append(tracksData)
+        segmentPayload.append(clusterData)
+
+        var fileData = makeEbmlHeader()
+        fileData.append(makeEbmlElement(id: 0x18538067, payload: segmentPayload))
+
+        let url = try makeTempFile(data: fileData)
+        let tracks = try MkvSubtitleReader.scanTracks(from: url)
+
+        XCTAssertEqual(tracks.count, 1)
+        XCTAssertEqual(tracks[0].trackNumber, 1)
+        XCTAssertEqual(tracks[0].codec, .srt)
+        XCTAssertEqual(tracks[0].language, "eng")
+    }
+
+    func testScanTracksDefaultsLanguageToEngWhenOmitted() throws {
+        let infoData = makeInfoElement()
+        let track1 = makeTrackEntry(
+            trackNumber: 1,
+            codecID: "S_TEXT/UTF8",
+            language: nil
+        )
+        let tracksData = makeEbmlElement(id: 0x1654AE6B, payload: track1)
+
+        var segmentPayload = Data()
+        segmentPayload.append(infoData)
+        segmentPayload.append(tracksData)
+
+        var fileData = makeEbmlHeader()
+        fileData.append(makeEbmlElement(id: 0x18538067, payload: segmentPayload))
+
+        let url = try makeTempFile(data: fileData)
+        let tracks = try MkvSubtitleReader.scanTracks(from: url)
+
+        XCTAssertEqual(tracks.count, 1)
+        XCTAssertEqual(tracks[0].language, "eng")
+    }
+
+    func testScanTracksThrowsOnNonMatroskaFile() throws {
+        let url = try makeTempFile(data: Data("1\n00:00:01,000 --> 00:00:02,000\nHello\n".utf8), ext: "srt")
+
+        XCTAssertThrowsError(try MkvSubtitleReader.scanTracks(from: url)) { error in
+            XCTAssertEqual(error as? MkvReaderError, .invalidMatroskaFile)
+        }
+    }
+}
