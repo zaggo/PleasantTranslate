@@ -102,4 +102,256 @@ final class ImportProcessorTests: XCTestCase {
         let decoded = try JSONDecoder().decode(ImportProcessor.self, from: data)
         XCTAssertEqual(decoded.htmlTagHandling, .purge)
     }
+
+    func testDecodeLegacyImportProcessorDefaultsMkvFieldsToEmpty() throws {
+        let json = """
+        {
+            "isUIExpanded": true,
+            "sourceFileUrl": "file:///tmp/test.srt",
+            "rawSubtitles": "1\\n00:00:01,000 --> 00:00:02,000\\n<i>Hi</i>"
+        }
+        """
+        let data = try XCTUnwrap(json.data(using: .utf8))
+        let decoded = try JSONDecoder().decode(ImportProcessor.self, from: data)
+        XCTAssertEqual(decoded.mkvTracks, [])
+        XCTAssertNil(decoded.selectedMkvTrackNumber)
+    }
+
+    func testResetSourceFileUrlWithMkvScansTracksAutoSelectsDefaultAndExtracts() async throws {
+        let mkvUrl = try makeSampleTwoTrackMkv()
+        let processor = await MainActor.run { ImportProcessor.sample }
+
+        await processor.resetSourceFileUrl(mkvUrl)
+        let result = await processor.process(input: nil)
+        let output: String = try extractProcessorResult(from: result)
+
+        XCTAssertEqual(processor.mkvTracks.count, 2)
+        XCTAssertEqual(processor.selectedMkvTrackNumber, 2)
+        XCTAssertEqual(processor.document?.sourceLanguage.twoLetterCode, "en")
+        XCTAssertTrue(processor.rawSubtitles?.contains("Hello world") == true)
+        XCTAssertTrue(output.contains("Hello world"))
+    }
+
+    func testResetSourceFileUrlWithMkvContainingOnlyImageTracksFails() async throws {
+        let track1 = makeTrackEntry(
+            trackNumber: 1,
+            codecID: "S_HDMV/PGS",
+            language: "eng",
+            isDefault: true
+        )
+        let tracks = makeEbmlElement(id: 0x1654AE6B, payload: track1)
+        let info = makeInfoElement()
+        let segment = makeEbmlElement(id: 0x18538067, payload: info + tracks)
+        let mkvUrl = try makeTempMkvFile(data: makeEbmlHeader() + segment)
+
+        let processor = await MainActor.run { ImportProcessor.sample }
+        await processor.resetSourceFileUrl(mkvUrl)
+        let result = await processor.process(input: nil)
+
+        if case .failure(let error) = result {
+            XCTAssertEqual(error as? ProcessorError, .noSupportedMkvSubtitleTracks)
+        } else {
+            XCTFail("Expected failure for image-only MKV tracks")
+        }
+        XCTAssertEqual(processor.mkvTracks.count, 1)
+        XCTAssertNil(processor.selectedMkvTrackNumber)
+    }
+
+    func testSelectMkvTrackSwitchesTrackAndClearsRawSubtitles() async throws {
+        let mkvUrl = try makeSampleTwoTrackMkv()
+        let processor = await MainActor.run { ImportProcessor.sample }
+
+        await processor.resetSourceFileUrl(mkvUrl)
+        _ = await processor.process(input: nil)
+        XCTAssertEqual(processor.selectedMkvTrackNumber, 2)
+        XCTAssertTrue(processor.rawSubtitles?.contains("Hello world") == true)
+
+        await processor.selectMkvTrack(1)
+        _ = await processor.process()
+
+        XCTAssertEqual(processor.selectedMkvTrackNumber, 1)
+        XCTAssertEqual(processor.document?.sourceLanguage.twoLetterCode, "de")
+        XCTAssertTrue(processor.rawSubtitles?.contains("Hallo Welt") == true)
+        XCTAssertFalse(processor.rawSubtitles?.contains("Hello world") == true)
+    }
+
+    func testLanguageCodeMapping() {
+        let makeTrack: (String, String?) -> MkvSubtitleTrack = { lang, ietf in
+            MkvSubtitleTrack(
+                trackNumber: 1,
+                codecID: "S_TEXT/UTF8",
+                codec: .srt,
+                language: lang,
+                languageIETF: ietf
+            )
+        }
+
+        XCTAssertEqual(ImportProcessor.twoLetterLanguageCode(from: makeTrack("eng", nil)), "en")
+        XCTAssertEqual(ImportProcessor.twoLetterLanguageCode(from: makeTrack("ger", nil)), "de")
+        XCTAssertEqual(ImportProcessor.twoLetterLanguageCode(from: makeTrack("deu", nil)), "de")
+        XCTAssertEqual(ImportProcessor.twoLetterLanguageCode(from: makeTrack("fre", nil)), "fr")
+        XCTAssertEqual(ImportProcessor.twoLetterLanguageCode(from: makeTrack("fra", nil)), "fr")
+        XCTAssertEqual(ImportProcessor.twoLetterLanguageCode(from: makeTrack("swe", nil)), "sv")
+        XCTAssertEqual(ImportProcessor.twoLetterLanguageCode(from: makeTrack("dut", nil)), "nl")
+        XCTAssertEqual(ImportProcessor.twoLetterLanguageCode(from: makeTrack("nld", nil)), "nl")
+        XCTAssertEqual(ImportProcessor.twoLetterLanguageCode(from: makeTrack("und", "en-US")), "en")
+        XCTAssertNil(ImportProcessor.twoLetterLanguageCode(from: makeTrack("und", nil)))
+    }
+
+    // MARK: - Synthetic MKV Helpers
+
+    private var tempFiles: [URL] = []
+
+    override func tearDown() {
+        for url in tempFiles {
+            try? FileManager.default.removeItem(at: url)
+        }
+        tempFiles.removeAll()
+        super.tearDown()
+    }
+
+    private func makeTempMkvFile(data: Data) throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("mkv")
+        try data.write(to: url)
+        tempFiles.append(url)
+        return url
+    }
+
+    private func makeSampleTwoTrackMkv() throws -> URL {
+        let track1 = makeTrackEntry(
+            trackNumber: 1,
+            codecID: "S_TEXT/UTF8",
+            language: "ger",
+            isDefault: false
+        )
+        let track2 = makeTrackEntry(
+            trackNumber: 2,
+            codecID: "S_TEXT/UTF8",
+            language: "eng",
+            isDefault: true
+        )
+        let tracks = makeEbmlElement(id: 0x1654AE6B, payload: track1 + track2)
+        let info = makeInfoElement()
+        let block1 = makeBlockGroup(
+            trackNumber: 1,
+            relativeTimestamp: 1000,
+            duration: 2000,
+            payload: Data("Hallo Welt".utf8)
+        )
+        let block2 = makeBlockGroup(
+            trackNumber: 2,
+            relativeTimestamp: 1000,
+            duration: 2000,
+            payload: Data("Hello world".utf8)
+        )
+        let cluster = makeCluster(timestamp: 0, children: [block1, block2])
+        let segment = makeEbmlElement(id: 0x18538067, payload: info + tracks + cluster)
+        return try makeTempMkvFile(data: makeEbmlHeader() + segment)
+    }
+
+    private func encodeElementID(_ id: UInt32) -> Data {
+        if id <= 0xFF {
+            return Data([UInt8(id)])
+        } else if id <= 0xFFFF {
+            return Data([UInt8((id >> 8) & 0xFF), UInt8(id & 0xFF)])
+        } else if id <= 0xFF_FFFF {
+            return Data([UInt8((id >> 16) & 0xFF), UInt8((id >> 8) & 0xFF), UInt8(id & 0xFF)])
+        } else {
+            return Data([
+                UInt8((id >> 24) & 0xFF),
+                UInt8((id >> 16) & 0xFF),
+                UInt8((id >> 8) & 0xFF),
+                UInt8(id & 0xFF)
+            ])
+        }
+    }
+
+    private func encodeVint(_ value: UInt64) -> Data {
+        if value < 0x7F {
+            return Data([UInt8(value) | 0x80])
+        } else if value < 0x3FFF {
+            let v = UInt16(value) | 0x4000
+            return Data([UInt8(v >> 8), UInt8(v & 0xFF)])
+        } else {
+            let v = UInt32(value) | 0x1000_0000
+            return Data([
+                UInt8((v >> 24) & 0xFF),
+                UInt8((v >> 16) & 0xFF),
+                UInt8((v >> 8) & 0xFF),
+                UInt8(v & 0xFF)
+            ])
+        }
+    }
+
+    private func makeEbmlElement(id: UInt32, payload: Data) -> Data {
+        var data = encodeElementID(id)
+        data.append(encodeVint(UInt64(payload.count)))
+        data.append(payload)
+        return data
+    }
+
+    private func encodeUInt(_ value: UInt64) -> Data {
+        if value == 0 { return Data([0]) }
+        var bytes: [UInt8] = []
+        var remaining = value
+        while remaining > 0 {
+            bytes.insert(UInt8(remaining & 0xFF), at: 0)
+            remaining >>= 8
+        }
+        return Data(bytes)
+    }
+
+    private func makeEbmlHeader() -> Data {
+        let docTypeElem = makeEbmlElement(id: 0x4282, payload: Data("matroska".utf8))
+        return makeEbmlElement(id: 0x1A45DFA3, payload: docTypeElem)
+    }
+
+    private func makeTrackEntry(
+        trackNumber: UInt64,
+        codecID: String,
+        language: String,
+        isDefault: Bool
+    ) -> Data {
+        var payload = Data()
+        payload.append(makeEbmlElement(id: 0xD7, payload: encodeUInt(trackNumber)))
+        payload.append(makeEbmlElement(id: 0x83, payload: encodeUInt(0x11)))
+        payload.append(makeEbmlElement(id: 0x88, payload: encodeUInt(isDefault ? 1 : 0)))
+        payload.append(makeEbmlElement(id: 0x22B59C, payload: Data(language.utf8)))
+        payload.append(makeEbmlElement(id: 0x86, payload: Data(codecID.utf8)))
+        return makeEbmlElement(id: 0xAE, payload: payload)
+    }
+
+    private func makeInfoElement() -> Data {
+        let scaleElem = makeEbmlElement(id: 0x2AD7B1, payload: encodeUInt(1_000_000))
+        return makeEbmlElement(id: 0x1549A966, payload: scaleElem)
+    }
+
+    private func makeBlockGroup(
+        trackNumber: UInt64,
+        relativeTimestamp: Int16,
+        duration: UInt64,
+        payload: Data
+    ) -> Data {
+        var blockData = Data()
+        blockData.append(encodeVint(trackNumber))
+        let relUnsigned = UInt16(bitPattern: relativeTimestamp)
+        blockData.append(UInt8(relUnsigned >> 8))
+        blockData.append(UInt8(relUnsigned & 0xFF))
+        blockData.append(0x00)
+        blockData.append(payload)
+
+        var groupPayload = makeEbmlElement(id: 0xA1, payload: blockData)
+        groupPayload.append(makeEbmlElement(id: 0x9B, payload: encodeUInt(duration)))
+        return makeEbmlElement(id: 0xA0, payload: groupPayload)
+    }
+
+    private func makeCluster(timestamp: UInt64, children: [Data]) -> Data {
+        var payload = makeEbmlElement(id: 0xE7, payload: encodeUInt(timestamp))
+        for child in children {
+            payload.append(child)
+        }
+        return makeEbmlElement(id: 0x1F43B675, payload: payload)
+    }
 }

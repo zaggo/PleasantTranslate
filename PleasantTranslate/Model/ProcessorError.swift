@@ -31,6 +31,7 @@ enum ProcessorError: Error {
     case notReady
     case noDocument
     case noApiKey
+    case noSupportedMkvSubtitleTracks
 }
 
 extension ProcessorError: LocalizedError {
@@ -48,6 +49,8 @@ extension ProcessorError: LocalizedError {
             return NSLocalizedString("The processor cannot access the document", comment: "")
         case .noApiKey:
             return NSLocalizedString("API Key is not set", comment: "")
+        case .noSupportedMkvSubtitleTracks:
+            return NSLocalizedString("No supported text subtitle tracks found in MKV file", comment: "")
         }
     }
 }

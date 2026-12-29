@@ -57,6 +57,8 @@ class ImportProcessor: Processor {
         sourceFileUrl = try container.decode(.sourceFileUrl)
         rawSubtitles = try container.decodeIfPresent(.rawSubtitles)
         htmlTagHandling = try container.decodeIfPresent(.htmlTagHandling) ?? .purge
+        mkvTracks = try container.decodeIfPresent(.mkvTracks) ?? []
+        selectedMkvTrackNumber = try container.decodeIfPresent(.selectedMkvTrackNumber)
         
         if rawSubtitles != nil {
             Task { await process() }
@@ -70,10 +72,12 @@ class ImportProcessor: Processor {
         try container.encode(sourceFileUrl, forKey: .sourceFileUrl)
         try container.encode(rawSubtitles, forKey: .rawSubtitles)
         try container.encode(htmlTagHandling, forKey: .htmlTagHandling)
+        try container.encode(mkvTracks, forKey: .mkvTracks)
+        try container.encode(selectedMkvTrackNumber, forKey: .selectedMkvTrackNumber)
     }
 
     // MARK: - UI
-    override var processorName: String { NSLocalizedString("Import SRT", comment: "") }
+    override var processorName: String { NSLocalizedString("Import SRT / MKV", comment: "") }
     override class var defaultActionName: String { NSLocalizedString("Import", comment: "") }
     override var noResultString: String { NSLocalizedString("No subtitles imported", comment: "") }
 
@@ -103,17 +107,88 @@ class ImportProcessor: Processor {
     }
 
     // MARK: - API
+    var isMkvSource: Bool {
+        sourceFileUrl?.pathExtension.lowercased() == "mkv"
+    }
+
     @MainActor
     func resetSourceFileUrl(_ url: URL) {
-        let languageKey = url.deletingPathExtension().pathExtension
-        if !languageKey.isEmpty,
-           let handler = document?.sourceLanguageHandler(for: languageKey),
-           !handler.isFallback || (document?.translationService.supportsFallbackSourceLanguages ?? false) {
-            document?.sourceLanguage = handler
+        if url.pathExtension.lowercased() == "mkv" {
+            sourceFileUrl = url
+            rawSubtitles = nil
+            mkvTracks = []
+            selectedMkvTrackNumber = nil
+            resetProcessor()
+        } else {
+            let languageKey = url.deletingPathExtension().pathExtension
+            if !languageKey.isEmpty {
+                applySourceLanguage(forTwoLetterCode: languageKey)
+            }
+            sourceFileUrl = url
+            rawSubtitles = nil
+            mkvTracks = []
+            selectedMkvTrackNumber = nil
+            resetProcessor()
         }
-        sourceFileUrl = url
+    }
+
+    @MainActor
+    func selectMkvTrack(_ trackNumber: Int) {
+        guard let url = sourceFileUrl else { return }
+        guard FileManager.default.isReadableFile(atPath: url.path) else {
+            NSOpenPanel.chooseSrt { result in
+                guard case let .success(relocatedUrl) = result else { return }
+                Task.detached {
+                    await self.resetSourceFileUrl(relocatedUrl)
+                    await self.process()
+                }
+            }
+            return
+        }
+
+        selectedMkvTrackNumber = trackNumber
+        if let track = mkvTracks.first(where: { $0.trackNumber == trackNumber }) {
+            applySourceLanguage(from: track)
+        }
         rawSubtitles = nil
         resetProcessor()
+        Task { await process() }
+    }
+
+    static func twoLetterLanguageCode(from mkvTrack: MkvSubtitleTrack) -> String? {
+        if let ietf = mkvTrack.languageIETF, let code = resolveTwoLetterCode(from: ietf) {
+            return code
+        }
+        return resolveTwoLetterCode(from: mkvTrack.language)
+    }
+
+    private static let iso639_2BToTwoLetter: [String: String] = [
+        "alb": "sq", "arm": "hy", "baq": "eu", "bur": "my",
+        "chi": "zh", "cze": "cs", "dut": "nl", "fre": "fr",
+        "geo": "ka", "ger": "de", "gre": "el", "ice": "is",
+        "mac": "mk", "mao": "mi", "may": "ms", "per": "fa",
+        "rum": "ro", "slo": "sk", "tib": "bo", "wel": "cy"
+    ]
+
+    private static func resolveTwoLetterCode(from rawCode: String) -> String? {
+        let trimmed = rawCode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty, trimmed != "und" else { return nil }
+
+        if let mapped = iso639_2BToTwoLetter[trimmed] {
+            return mapped
+        }
+
+        let canonical = Locale.canonicalLanguageIdentifier(from: trimmed)
+        let primary = canonical.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? canonical
+        if primary.count == 2, primary != "un" {
+            return primary
+        }
+
+        if let alpha2 = Locale.LanguageCode(trimmed).identifier(.alpha2), alpha2.count == 2, alpha2 != "un" {
+            return alpha2
+        }
+
+        return nil
     }
 
     // MARK: - Processor
@@ -126,6 +201,37 @@ class ImportProcessor: Processor {
         var processedString: String
         if let rawSubtitles {
             processedString = rawSubtitles
+        } else if isMkvSource {
+            do {
+                if mkvTracks.isEmpty {
+                    let tracks = try await Task.detached {
+                        try MkvSubtitleReader.scanTracks(from: url)
+                    }.value
+                    let autoSelected = tracks.first(where: { $0.codec.isTextSupported && $0.isDefault })?.trackNumber
+                        ?? tracks.first(where: { $0.codec.isTextSupported })?.trackNumber
+                    await MainActor.run {
+                        self.mkvTracks = tracks
+                        self.selectedMkvTrackNumber = autoSelected
+                    }
+                }
+
+                guard let trackNumber = selectedMkvTrackNumber,
+                      let selectedTrack = mkvTracks.first(where: { $0.trackNumber == trackNumber }),
+                      selectedTrack.codec.isTextSupported else {
+                    return .failure(ProcessorError.noSupportedMkvSubtitleTracks)
+                }
+
+                await MainActor.run {
+                    self.applySourceLanguage(from: selectedTrack)
+                }
+
+                processedString = try await Task.detached {
+                    try MkvSubtitleReader.extractSubtitles(from: url, trackNumber: trackNumber)
+                }.value
+                await setRawSubtitles(processedString)
+            } catch {
+                return .failure(error)
+            }
         } else {
             do {
                 processedString = try readSrtFile(from: url)
@@ -185,10 +291,26 @@ class ImportProcessor: Processor {
     func setRawSubtitles(_ content: String?) {
         rawSubtitles = content
     }
+
+    @MainActor
+    private func applySourceLanguage(from track: MkvSubtitleTrack) {
+        guard let twoLetterCode = Self.twoLetterLanguageCode(from: track) else { return }
+        applySourceLanguage(forTwoLetterCode: twoLetterCode)
+    }
+
+    @MainActor
+    private func applySourceLanguage(forTwoLetterCode twoLetterCode: String) {
+        if let handler = document?.sourceLanguageHandler(for: twoLetterCode),
+           !handler.isFallback || (document?.translationService.supportsFallbackSourceLanguages ?? false) {
+            document?.sourceLanguage = handler
+        }
+    }
     
     // MARK: - Publishers
     @Published var rawSubtitles: String?
     @Published var sourceFileUrl: URL?
+    @Published var mkvTracks: [MkvSubtitleTrack] = []
+    @Published var selectedMkvTrackNumber: Int? = nil
     
     @Published var replaceCRNL: Bool = true {
         didSet { Task{ await resetProcessor() } }
@@ -199,7 +321,7 @@ class ImportProcessor: Processor {
 
     // MARK: - Constants
     private enum CodingKeys: CodingKey {
-        case sourceFileUrl, rawSubtitles, htmlTagHandling
+        case sourceFileUrl, rawSubtitles, htmlTagHandling, mkvTracks, selectedMkvTrackNumber
     }
 }
 
