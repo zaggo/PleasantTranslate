@@ -58,6 +58,7 @@ struct MkvSubtitleReader {
     }
 
     private static let subtitleTrackType: UInt64 = 0x11
+    private static let maxMetadataStringLength: UInt64 = 65_536
 
     static func scanTracks(from url: URL) throws -> [MkvSubtitleTrack] {
         let reader = try EbmlReader(url: url)
@@ -122,7 +123,8 @@ struct MkvSubtitleReader {
                 throw MkvReaderError.invalidMatroskaFile
             }
             if child.id == ElementID.docType, let size = child.dataSize {
-                docType = try reader.readString(at: child.dataOffset, length: Int(size))
+                let capped = Int(min(size, maxMetadataStringLength))
+                docType = try reader.readString(at: child.dataOffset, length: capped)
             }
             offset = childEnd
         }
@@ -275,25 +277,29 @@ struct MkvSubtitleReader {
                 }
             case ElementID.name:
                 if let size = header.dataSize {
-                    name = try reader.readString(at: header.dataOffset, length: Int(size))
+                    let capped = Int(min(size, maxMetadataStringLength))
+                    name = try reader.readString(at: header.dataOffset, length: capped)
                 }
             case ElementID.language:
                 if let size = header.dataSize {
-                    let parsed = try reader.readString(at: header.dataOffset, length: Int(size))
+                    let capped = Int(min(size, maxMetadataStringLength))
+                    let parsed = try reader.readString(at: header.dataOffset, length: capped)
                     if !parsed.isEmpty {
                         language = parsed
                     }
                 }
             case ElementID.languageIETF:
                 if let size = header.dataSize {
-                    let parsed = try reader.readString(at: header.dataOffset, length: Int(size))
+                    let capped = Int(min(size, maxMetadataStringLength))
+                    let parsed = try reader.readString(at: header.dataOffset, length: capped)
                     if !parsed.isEmpty {
                         languageIETF = parsed
                     }
                 }
             case ElementID.codecID:
                 if let size = header.dataSize {
-                    codecID = try reader.readString(at: header.dataOffset, length: Int(size))
+                    let capped = Int(min(size, maxMetadataStringLength))
+                    codecID = try reader.readString(at: header.dataOffset, length: capped)
                 }
             case ElementID.contentEncodings:
                 compressionInfo = try parseContentEncodings(reader: reader, start: header.dataOffset, end: elementEnd)
@@ -309,10 +315,6 @@ struct MkvSubtitleReader {
             return nil
         }
 
-        if let unsupportedAlgo = compressionInfo.unsupportedAlgo {
-            throw MkvReaderError.unsupportedCompression(unsupportedAlgo)
-        }
-
         return MkvSubtitleTrack(
             trackNumber: trackNumber,
             trackUID: trackUID,
@@ -323,7 +325,8 @@ struct MkvSubtitleReader {
             languageIETF: languageIETF,
             isDefault: isDefault,
             isForced: isForced,
-            hasZlibCompression: compressionInfo.hasZlib
+            hasZlibCompression: compressionInfo.hasZlib,
+            unsupportedCompressionAlgorithm: compressionInfo.unsupportedAlgo
         )
     }
 

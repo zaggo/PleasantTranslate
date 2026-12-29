@@ -118,11 +118,7 @@ final class EbmlReader {
 
     func readString(at offset: UInt64, length: Int) throws -> String {
         let data = try readData(at: offset, length: length)
-        // Matroska strings may be null-padded at the end.
-        var endIndex = data.endIndex
-        while endIndex > data.startIndex && data[data.index(before: endIndex)] == 0 {
-            endIndex = data.index(before: endIndex)
-        }
+        let endIndex = data.firstIndex(of: 0) ?? data.endIndex
         let trimmed = data[data.startIndex..<endIndex]
         return String(data: trimmed, encoding: .utf8)
             ?? String(data: trimmed, encoding: .ascii)

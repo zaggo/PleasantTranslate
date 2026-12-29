@@ -79,6 +79,33 @@ struct MkvSubtitleTrack: Identifiable, Codable, Hashable {
     let isDefault: Bool
     let isForced: Bool
     let hasZlibCompression: Bool
+    let unsupportedCompressionAlgorithm: UInt64?
+
+    init(
+        trackNumber: Int,
+        trackUID: UInt64? = nil,
+        codecID: String,
+        codec: MkvSubtitleCodec,
+        name: String? = nil,
+        language: String = "eng",
+        languageIETF: String? = nil,
+        isDefault: Bool = true,
+        isForced: Bool = false,
+        hasZlibCompression: Bool = false,
+        unsupportedCompressionAlgorithm: UInt64? = nil
+    ) {
+        self.trackNumber = trackNumber
+        self.trackUID = trackUID
+        self.codecID = codecID
+        self.codec = codec
+        self.name = name
+        self.language = language
+        self.languageIETF = languageIETF
+        self.isDefault = isDefault
+        self.isForced = isForced
+        self.hasZlibCompression = hasZlibCompression
+        self.unsupportedCompressionAlgorithm = unsupportedCompressionAlgorithm
+    }
 
     var displayName: String {
         let langCode = languageIETF ?? language

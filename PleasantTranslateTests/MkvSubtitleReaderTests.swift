@@ -120,8 +120,10 @@ final class MkvSubtitleReaderTests: XCTestCase {
         codecID: String,
         name: String? = nil,
         language: String? = nil,
+        languageIETF: String? = nil,
         isDefault: Bool? = nil,
-        isForced: Bool? = nil
+        isForced: Bool? = nil,
+        contentEncodings: Data? = nil
     ) -> Data {
         var payload = Data()
         payload.append(makeEbmlElement(id: 0xD7, payload: encodeUInt(trackNumber)))
@@ -141,8 +143,22 @@ final class MkvSubtitleReaderTests: XCTestCase {
         if let language {
             payload.append(makeEbmlElement(id: 0x22B59C, payload: Data(language.utf8)))
         }
+        if let languageIETF {
+            payload.append(makeEbmlElement(id: 0x22B59D, payload: Data(languageIETF.utf8)))
+        }
         payload.append(makeEbmlElement(id: 0x86, payload: Data(codecID.utf8)))
+        if let contentEncodings {
+            payload.append(contentEncodings)
+        }
         return makeEbmlElement(id: 0xAE, payload: payload)
+    }
+
+    private func makeContentEncodings(compAlgo: UInt64) -> Data {
+        let algoElem = makeEbmlElement(id: 0x4254, payload: encodeUInt(compAlgo))
+        let compressionElem = makeEbmlElement(id: 0x5034, payload: algoElem)
+        let encodingTypeElem = makeEbmlElement(id: 0x5033, payload: encodeUInt(0))
+        let contentEncodingElem = makeEbmlElement(id: 0x6240, payload: encodingTypeElem + compressionElem)
+        return makeEbmlElement(id: 0x6D80, payload: contentEncodingElem)
     }
 
     private func makeInfoElement(timestampScale: UInt64 = 1_000_000) -> Data {
@@ -306,5 +322,91 @@ final class MkvSubtitleReaderTests: XCTestCase {
         XCTAssertThrowsError(try MkvSubtitleReader.scanTracks(from: url)) { error in
             XCTAssertEqual(error as? MkvReaderError, .invalidMatroskaFile)
         }
+    }
+
+    func testScanTracksDetectsZlibAndRecordsUnsupportedCompressionWithoutAborting() throws {
+        let track1 = makeTrackEntry(
+            trackNumber: 1,
+            codecID: "S_TEXT/UTF8",
+            language: "eng",
+            contentEncodings: makeContentEncodings(compAlgo: 0)
+        )
+        let track2 = makeTrackEntry(
+            trackNumber: 2,
+            codecID: "S_TEXT/ASS",
+            language: "ger",
+            contentEncodings: makeContentEncodings(compAlgo: 3)
+        )
+        let tracksData = makeEbmlElement(id: 0x1654AE6B, payload: track1 + track2)
+        let segmentPayload = makeInfoElement() + tracksData
+
+        var fileData = makeEbmlHeader()
+        fileData.append(makeEbmlElement(id: 0x18538067, payload: segmentPayload))
+
+        let url = try makeTempFile(data: fileData)
+        let tracks = try MkvSubtitleReader.scanTracks(from: url)
+
+        XCTAssertEqual(tracks.count, 2)
+        XCTAssertTrue(tracks[0].hasZlibCompression)
+        XCTAssertNil(tracks[0].unsupportedCompressionAlgorithm)
+        XCTAssertFalse(tracks[1].hasZlibCompression)
+        XCTAssertEqual(tracks[1].unsupportedCompressionAlgorithm, 3)
+    }
+
+    func testScanTracksCapturesLanguageIETFAndUnknownSizeSegment() throws {
+        let track1 = makeTrackEntry(
+            trackNumber: 1,
+            codecID: "S_TEXT/UTF8",
+            language: "ger",
+            languageIETF: "de-AT"
+        )
+        let tracksData = makeEbmlElement(id: 0x1654AE6B, payload: track1)
+        let segmentPayload = makeInfoElement() + tracksData
+
+        var fileData = makeEbmlHeader()
+        // Unknown-size Segment: ID 0x18538067 + 8-byte unknown VINT (0x01FFFFFFFFFFFFFF)
+        fileData.append(encodeElementID(0x18538067))
+        fileData.append(Data([0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]))
+        fileData.append(segmentPayload)
+
+        let url = try makeTempFile(data: fileData)
+        let tracks = try MkvSubtitleReader.scanTracks(from: url)
+
+        XCTAssertEqual(tracks.count, 1)
+        XCTAssertEqual(tracks[0].language, "ger")
+        XCTAssertEqual(tracks[0].languageIETF, "de-AT")
+    }
+
+    func testEbmlReaderBufferBoundaryAndTruncatedInput() throws {
+        // Create a file larger than EbmlReader's 64 KB buffer (e.g., 70_000 bytes).
+        let totalSize = 70_000
+        var raw = Data(count: totalSize)
+        for index in 0..<totalSize {
+            raw[index] = UInt8(index % 251)
+        }
+        let url = try makeTempFile(data: raw, ext: "bin")
+        let reader = try EbmlReader(url: url)
+
+        // Read straddling the 65_536-byte buffer boundary.
+        let straddle = try reader.readData(at: 65_500, length: 100)
+        XCTAssertEqual(straddle, raw[65_500..<65_600])
+
+        // Read larger than bufferSize (> 65_536 bytes).
+        let large = try reader.readData(at: 100, length: 66_000)
+        XCTAssertEqual(large, raw[100..<66_100])
+
+        // Reading past EOF throws unexpectedEOF.
+        XCTAssertThrowsError(try reader.readData(at: UInt64(totalSize - 10), length: 20)) { error in
+            XCTAssertEqual(error as? MkvReaderError, .unexpectedEOF)
+        }
+    }
+
+    func testEbmlReaderReadStringTruncatesAtFirstNullByte() throws {
+        let payload = Data([0x65, 0x6E, 0x67, 0x00, 0x58, 0x59]) // "eng\0XY"
+        let url = try makeTempFile(data: payload, ext: "bin")
+        let reader = try EbmlReader(url: url)
+
+        let value = try reader.readString(at: 0, length: payload.count)
+        XCTAssertEqual(value, "eng")
     }
 }
