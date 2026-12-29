@@ -36,13 +36,39 @@ struct ImportSettingsView: View {
                             .truncationMode(.middle)
                     }
                     VStack {
-                        Text("Drop SRT File here")
+                        Text("Drop SRT or MKV File here")
                             .font(.subheadline)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
                             .padding(.bottom, 10)
                         
                         VStack(alignment: .leading) {
+                            if !processor.mkvTracks.isEmpty {
+                                LabeledContent("Track") {
+                                    Menu {
+                                        ForEach(processor.mkvTracks) { track in
+                                            if track.codec.isTextSupported {
+                                                Button {
+                                                    if track.trackNumber != processor.selectedMkvTrackNumber {
+                                                        processor.selectMkvTrack(track.trackNumber)
+                                                    }
+                                                } label: {
+                                                    if track.trackNumber == processor.selectedMkvTrackNumber {
+                                                        Label(track.displayName, systemImage: "checkmark")
+                                                    } else {
+                                                        Text(track.displayName)
+                                                    }
+                                                }
+                                            } else {
+                                                Button("\(track.displayName) (Image-based, not supported)") {}
+                                                    .disabled(true)
+                                            }
+                                        }
+                                    } label: {
+                                        Text(selectedTrackDisplayName)
+                                    }
+                                }
+                            }
                             Toggle("Replace `cr` `nl`",
                                    isOn: $processor.replaceCRNL)
                             Picker("HTML Tags", selection: $processor.htmlTagHandling) {
@@ -75,7 +101,8 @@ struct ImportSettingsView: View {
         .onDrop(of: [.fileURL], isTargeted: $dragOver, perform: { providers in
             providers.first?.loadDataRepresentation(forTypeIdentifier: "public.file-url") { data, error in
                 guard let data = data,
-                      let url = URL(dataRepresentation: data, relativeTo: nil)  else { return }
+                      let url = URL(dataRepresentation: data, relativeTo: nil),
+                      ["srt", "mkv"].contains(url.pathExtension.lowercased()) else { return }
                 DispatchQueue.main.async {
                     Task.detached {
                         await self.processor.resetSourceFileUrl(url)
@@ -85,6 +112,14 @@ struct ImportSettingsView: View {
             }
             return true
         })
+    }
+
+    private var selectedTrackDisplayName: String {
+        if let selectedNumber = processor.selectedMkvTrackNumber,
+           let track = processor.mkvTracks.first(where: { $0.trackNumber == selectedNumber }) {
+            return track.displayName
+        }
+        return "Select Track"
     }
     
     @ObservedObject var processor: ImportProcessor
