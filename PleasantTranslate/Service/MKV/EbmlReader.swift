@@ -23,6 +23,7 @@
 //
 
 import Foundation
+import Darwin
 
 struct EbmlElementHeader {
     let id: UInt32
@@ -37,13 +38,15 @@ final class EbmlReader {
     let fileSize: UInt64
 
     private let fileHandle: FileHandle
-    private let bufferSize = 65_536
+    private let bufferSize: Int
     private var buffer = Data()
     private var bufferStartOffset: UInt64 = 0
 
-    init(url: URL) throws {
+    init(url: URL, bufferSize: Int = 2_097_152) throws {
         let handle = try FileHandle(forReadingFrom: url)
+        _ = fcntl(handle.fileDescriptor, F_RDAHEAD, 1)
         self.fileHandle = handle
+        self.bufferSize = max(1, bufferSize)
         self.fileSize = try handle.seekToEnd()
         try handle.seek(toOffset: 0)
     }

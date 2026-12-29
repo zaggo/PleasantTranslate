@@ -225,13 +225,25 @@ class ImportProcessor: Processor {
                     return .failure(ProcessorError.noSupportedMkvSubtitleTracks)
                 }
 
+                let extractionProgress = Progress(totalUnitCount: 1)
                 await MainActor.run {
                     self.applySourceLanguage(from: selectedTrack)
+                    self.progress = extractionProgress
                 }
 
-                processedString = try await Task.detached {
-                    try MkvSubtitleReader.extractSubtitles(from: url, trackNumber: trackNumber)
-                }.value
+                do {
+                    processedString = try await Task.detached {
+                        try MkvSubtitleReader.extractSubtitles(
+                            from: url,
+                            trackNumber: trackNumber,
+                            progress: extractionProgress
+                        )
+                    }.value
+                } catch {
+                    await MainActor.run { self.progress = nil }
+                    throw error
+                }
+                await MainActor.run { self.progress = nil }
                 await setRawSubtitles(processedString)
             } catch {
                 return .failure(error)
@@ -315,6 +327,7 @@ class ImportProcessor: Processor {
     @Published var sourceFileUrl: URL?
     @Published var mkvTracks: [MkvSubtitleTrack] = []
     @Published var selectedMkvTrackNumber: Int? = nil
+    @Published var progress: Progress?
     
     @Published var replaceCRNL: Bool = true {
         didSet { Task{ await resetProcessor() } }

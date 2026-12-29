@@ -123,8 +123,14 @@ struct MkvSubtitleReader {
         return []
     }
 
-    static func extractSubtitles(from url: URL, trackNumber: Int) throws -> String {
+    static func extractSubtitles(
+        from url: URL,
+        trackNumber: Int,
+        progress: Progress? = nil
+    ) throws -> String {
         let reader = try EbmlReader(url: url)
+        progress?.totalUnitCount = Int64(min(reader.fileSize, UInt64(Int64.max)))
+        progress?.completedUnitCount = 0
         let segmentHeader = try readAndValidateContainerHeader(reader: reader)
 
         let segmentStart = segmentHeader.dataOffset
@@ -218,6 +224,7 @@ struct MkvSubtitleReader {
             throw MkvReaderError.trackNotFound(trackNumber)
         }
 
+        progress?.completedUnitCount = progress?.totalUnitCount ?? 0
         return formatSrt(cues: rawCues)
     }
 

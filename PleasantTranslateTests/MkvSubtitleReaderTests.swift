@@ -517,7 +517,7 @@ final class MkvSubtitleReaderTests: XCTestCase {
             raw[index] = UInt8(index % 251)
         }
         let url = try makeTempFile(data: raw, ext: "bin")
-        let reader = try EbmlReader(url: url)
+        let reader = try EbmlReader(url: url, bufferSize: 65_536)
 
         // Read straddling the 65_536-byte buffer boundary.
         let straddle = try reader.readData(at: 65_500, length: 100)

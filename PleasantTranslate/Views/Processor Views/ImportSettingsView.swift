@@ -42,6 +42,10 @@ struct ImportSettingsView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.bottom, 10)
                         
+                        if let progress = processor.progress {
+                            ProgressView(progress)
+                        }
+
                         VStack(alignment: .leading) {
                             if !processor.mkvTracks.isEmpty {
                                 LabeledContent("Track") {
