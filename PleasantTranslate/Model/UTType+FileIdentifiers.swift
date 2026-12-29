@@ -33,4 +33,8 @@ extension UTType {
     static var subtitleFile: UTType {
         UTType(exportedAs: "com.pleasantsoftware.srt")
     }
+    
+    static var mkvFile: UTType {
+        UTType(filenameExtension: "mkv") ?? UTType(importedAs: "org.matroska.mkv")
+    }
 }

@@ -153,7 +153,7 @@ class ExportProcessor: Processor {
         }
     }
     
-    private var proposedTargetUrl: URL? {
+    var proposedTargetUrl: URL? {
         guard let document,
               var url = document.currentSourceUrl else {
             Task.detached {
@@ -161,13 +161,12 @@ class ExportProcessor: Processor {
             }
             return nil
         }
-        let pathExtension = url.pathExtension
         url.deletePathExtension()
         if url.pathExtension == document.sourceLanguage.twoLetterCode {
             url.deletePathExtension()
         }
         return url.appendingPathExtension(document.targetLanguage.twoLetterCode)
-            .appendingPathExtension(pathExtension)
+            .appendingPathExtension("srt")
     }
     
     // MARK: - Publishers

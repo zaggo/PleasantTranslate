@@ -32,7 +32,7 @@ extension NSOpenPanel {
         panel.allowsMultipleSelection = false
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
-        panel.allowedContentTypes = [UTType.subtitleFile]
+        panel.allowedContentTypes = [UTType.subtitleFile, UTType.mkvFile]
         panel.begin { (result) in
             if result == .OK,
                let url = panel.urls.first {
