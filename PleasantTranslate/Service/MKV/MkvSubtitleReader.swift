@@ -797,6 +797,10 @@ struct MkvSubtitleReader {
         let frameCount = Int(try reader.readUInt(at: payloadStart, length: 1)) + 1
         var cursor = payloadStart + 1
 
+        if frameCount == 1 {
+            return [try reader.readData(at: cursor, length: Int(blockEnd - cursor))]
+        }
+
         var frameSizes: [Int] = []
         frameSizes.reserveCapacity(frameCount)
 
@@ -820,6 +824,9 @@ struct MkvSubtitleReader {
 
         case 2: // Fixed-size lacing
             let remaining = Int(blockEnd - cursor)
+            guard remaining % frameCount == 0 else {
+                throw MkvReaderError.invalidMatroskaFile
+            }
             let frameSize = remaining / frameCount
             for _ in 0..<frameCount {
                 frameSizes.append(frameSize)

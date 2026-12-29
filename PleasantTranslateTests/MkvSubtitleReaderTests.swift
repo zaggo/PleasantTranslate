@@ -22,7 +22,6 @@
 //  along with PleasantTranslate. If not, see <http://www.gnu.org/licenses/>.
 //
 
-import Compression
 import XCTest
 @testable import PleasantTranslate
 
@@ -248,6 +247,39 @@ final class MkvSubtitleReaderTests: XCTestCase {
             }
             data.append(UInt8(remaining))
         }
+        for frame in frames {
+            data.append(frame)
+        }
+        return data
+    }
+
+    private func encodeSignedVint(_ value: Int64) -> Data {
+        // 1-byte signed VINT range: [-63, 63] (bias = 63)
+        precondition(value >= -63 && value <= 63)
+        return encodeVint(UInt64(value + 63))
+    }
+
+    private func makeEbmlLacedPayload(frames: [Data]) -> Data {
+        precondition(!frames.isEmpty)
+        var data = Data([UInt8(frames.count - 1)])
+        if frames.count >= 2 {
+            data.append(encodeVint(UInt64(frames[0].count)))
+            var previousSize = Int64(frames[0].count)
+            for index in 1..<(frames.count - 1) {
+                let currentSize = Int64(frames[index].count)
+                data.append(encodeSignedVint(currentSize - previousSize))
+                previousSize = currentSize
+            }
+        }
+        for frame in frames {
+            data.append(frame)
+        }
+        return data
+    }
+
+    private func makeFixedLacedPayload(frames: [Data]) -> Data {
+        precondition(!frames.isEmpty)
+        var data = Data([UInt8(frames.count - 1)])
         for frame in frames {
             data.append(frame)
         }
@@ -750,5 +782,155 @@ final class MkvSubtitleReaderTests: XCTestCase {
         XCTAssertThrowsError(try MkvSubtitleReader.extractSubtitles(from: url, trackNumber: 99)) { error in
             XCTAssertEqual(error as? MkvReaderError, .trackNotFound(99))
         }
+    }
+
+    func testExtractEbmlLacedBlockSplitsMultipleFramesAndHandlesSingleFrame() throws {
+        let track1 = makeTrackEntry(trackNumber: 1, codecID: "S_TEXT/UTF8", language: "eng")
+        let tracksData = makeEbmlElement(id: 0x1654AE6B, payload: track1)
+
+        // 3 frames with varying lengths to exercise signed VINT deltas (+5, then remaining)
+        let multiFramePayload = makeEbmlLacedPayload(frames: [
+            Data("First 1234".utf8),      // 10 bytes
+            Data("Second 12345678".utf8), // 15 bytes (+5 delta)
+            Data("Third 12".utf8)         // 8 bytes (last frame)
+        ])
+        // 1-frame EBML-laced block (frameCount == 1, flags = 0x06)
+        let singleFramePayload = makeEbmlLacedPayload(frames: [
+            Data("Single EBML".utf8)
+        ])
+
+        let cluster = makeCluster(timestamp: 1_000, children: [
+            makeBlockGroup(
+                trackNumber: 1,
+                relativeTimestamp: 0,
+                duration: 2_000,
+                flags: 0x06,
+                payload: multiFramePayload
+            ),
+            makeBlockGroup(
+                trackNumber: 1,
+                relativeTimestamp: 3_000,
+                duration: 1_000,
+                flags: 0x06,
+                payload: singleFramePayload
+            )
+        ])
+
+        var fileData = makeEbmlHeader()
+        fileData.append(makeEbmlElement(
+            id: 0x18538067,
+            payload: makeInfoElement() + tracksData + cluster
+        ))
+
+        let url = try makeTempFile(data: fileData)
+        let srt = try MkvSubtitleReader.extractSubtitles(from: url, trackNumber: 1)
+
+        XCTAssertTrue(srt.contains("First 1234"))
+        XCTAssertTrue(srt.contains("Second 12345678"))
+        XCTAssertTrue(srt.contains("Third 12"))
+        XCTAssertTrue(srt.contains("Single EBML"))
+    }
+
+    func testExtractFixedSizeLacedBlockSplitsFramesAndRejectsUnevenSize() throws {
+        let track1 = makeTrackEntry(trackNumber: 1, codecID: "S_TEXT/UTF8", language: "eng")
+        let tracksData = makeEbmlElement(id: 0x1654AE6B, payload: track1)
+
+        let validPayload = makeFixedLacedPayload(frames: [
+            Data("AAAA".utf8),
+            Data("BBBB".utf8)
+        ])
+        let validCluster = makeCluster(timestamp: 1_000, children: [
+            makeBlockGroup(
+                trackNumber: 1,
+                relativeTimestamp: 0,
+                duration: 1_000,
+                flags: 0x04, // lacing bits == 2 (fixed-size)
+                payload: validPayload
+            )
+        ])
+
+        var validFile = makeEbmlHeader()
+        validFile.append(makeEbmlElement(
+            id: 0x18538067,
+            payload: makeInfoElement() + tracksData + validCluster
+        ))
+
+        let validUrl = try makeTempFile(data: validFile)
+        let srt = try MkvSubtitleReader.extractSubtitles(from: validUrl, trackNumber: 1)
+        XCTAssertTrue(srt.contains("AAAA"))
+        XCTAssertTrue(srt.contains("BBBB"))
+
+        // Uneven remaining byte count (7 bytes / 2 frames) must fail cleanly
+        let invalidPayload = makeFixedLacedPayload(frames: [
+            Data("AAAA".utf8),
+            Data("BBB".utf8)
+        ])
+        let invalidCluster = makeCluster(timestamp: 1_000, children: [
+            makeBlockGroup(
+                trackNumber: 1,
+                relativeTimestamp: 0,
+                duration: 1_000,
+                flags: 0x04,
+                payload: invalidPayload
+            )
+        ])
+
+        var invalidFile = makeEbmlHeader()
+        invalidFile.append(makeEbmlElement(
+            id: 0x18538067,
+            payload: makeInfoElement() + tracksData + invalidCluster
+        ))
+
+        let invalidUrl = try makeTempFile(data: invalidFile)
+        XCTAssertThrowsError(try MkvSubtitleReader.extractSubtitles(from: invalidUrl, trackNumber: 1)) { error in
+            XCTAssertEqual(error as? MkvReaderError, .invalidMatroskaFile)
+        }
+    }
+
+    func testExtractNonDefaultTimestampScaleAndUnknownSizeCluster() throws {
+        let track1 = makeTrackEntry(trackNumber: 1, codecID: "S_TEXT/UTF8", language: "eng")
+        let tracksData = makeEbmlElement(id: 0x1654AE6B, payload: track1)
+
+        // TimestampScale = 500_000 (0.5 ms per tick): 2000 ticks = 1000 ms, 3000 ticks = 1500 ms
+        let clusterPayload = makeEbmlElement(id: 0xE7, payload: encodeUInt(2_000))
+            + makeBlockGroup(
+                trackNumber: 1,
+                relativeTimestamp: 0,
+                duration: 3_000,
+                payload: Data("Half-ms scale".utf8)
+            )
+        var unknownSizeCluster = encodeElementID(0x1F43B675)
+        unknownSizeCluster.append(Data([0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]))
+        unknownSizeCluster.append(clusterPayload)
+
+        // Follow unknown-size Cluster with another Cluster to verify boundary termination
+        let secondCluster = makeCluster(timestamp: 8_000, children: [
+            makeBlockGroup(
+                trackNumber: 1,
+                relativeTimestamp: 0,
+                duration: 2_000,
+                payload: Data("Second cluster".utf8)
+            )
+        ])
+
+        var fileData = makeEbmlHeader()
+        fileData.append(makeEbmlElement(
+            id: 0x18538067,
+            payload: makeInfoElement(timestampScale: 500_000) + tracksData + unknownSizeCluster + secondCluster
+        ))
+
+        let url = try makeTempFile(data: fileData)
+        let srt = try MkvSubtitleReader.extractSubtitles(from: url, trackNumber: 1)
+
+        let expected = """
+        1
+        00:00:01,000 --> 00:00:02,500
+        Half-ms scale
+
+        2
+        00:00:04,000 --> 00:00:05,000
+        Second cluster
+        """
+        XCTAssertEqual(srt.trimmingCharacters(in: .newlines), expected)
     }
 }
