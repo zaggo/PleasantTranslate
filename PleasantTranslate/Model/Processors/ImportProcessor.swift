@@ -112,12 +112,12 @@ class ImportProcessor: Processor {
     }
 
     @MainActor
-    func resetSourceFileUrl(_ url: URL) {
+    func resetSourceFileUrl(_ url: URL, preferredMkvTrackNumber: Int? = nil) {
         if url.pathExtension.lowercased() == "mkv" {
             sourceFileUrl = url
             rawSubtitles = nil
             mkvTracks = []
-            selectedMkvTrackNumber = nil
+            selectedMkvTrackNumber = preferredMkvTrackNumber
             resetProcessor()
         } else {
             let languageKey = url.deletingPathExtension().pathExtension
@@ -139,7 +139,7 @@ class ImportProcessor: Processor {
             NSOpenPanel.chooseSrt { result in
                 guard case let .success(relocatedUrl) = result else { return }
                 Task.detached {
-                    await self.resetSourceFileUrl(relocatedUrl)
+                    await self.resetSourceFileUrl(relocatedUrl, preferredMkvTrackNumber: trackNumber)
                     await self.process()
                 }
             }
@@ -207,11 +207,15 @@ class ImportProcessor: Processor {
                     let tracks = try await Task.detached {
                         try MkvSubtitleReader.scanTracks(from: url)
                     }.value
-                    let autoSelected = tracks.first(where: { $0.codec.isTextSupported && $0.isDefault })?.trackNumber
-                        ?? tracks.first(where: { $0.codec.isTextSupported })?.trackNumber
                     await MainActor.run {
                         self.mkvTracks = tracks
-                        self.selectedMkvTrackNumber = autoSelected
+                        if let preferredTrackNumber = self.selectedMkvTrackNumber,
+                           tracks.contains(where: { $0.trackNumber == preferredTrackNumber && $0.codec.isTextSupported }) {
+                            self.selectedMkvTrackNumber = preferredTrackNumber
+                        } else {
+                            self.selectedMkvTrackNumber = tracks.first(where: { $0.codec.isTextSupported && $0.isDefault })?.trackNumber
+                                ?? tracks.first(where: { $0.codec.isTextSupported })?.trackNumber
+                        }
                     }
                 }
 

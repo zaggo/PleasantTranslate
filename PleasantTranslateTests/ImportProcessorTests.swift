@@ -175,6 +175,22 @@ final class ImportProcessorTests: XCTestCase {
         XCTAssertFalse(processor.rawSubtitles?.contains("Hello world") == true)
     }
 
+    func testResetSourceFileUrlWithPreferredMkvTrackPreservesNonDefaultTrack() async throws {
+        let mkvUrl = try makeSampleTwoTrackMkv()
+        let processor = await MainActor.run { ImportProcessor.sample }
+
+        await processor.resetSourceFileUrl(mkvUrl, preferredMkvTrackNumber: 1)
+        let result = await processor.process(input: nil)
+        let output: String = try extractProcessorResult(from: result)
+
+        XCTAssertEqual(processor.mkvTracks.count, 2)
+        XCTAssertEqual(processor.selectedMkvTrackNumber, 1)
+        XCTAssertEqual(processor.document?.sourceLanguage.twoLetterCode, "de")
+        XCTAssertTrue(processor.rawSubtitles?.contains("Hallo Welt") == true)
+        XCTAssertTrue(output.contains("Hallo Welt"))
+        XCTAssertFalse(output.contains("Hello world"))
+    }
+
     func testLanguageCodeMapping() {
         let makeTrack: (String, String?) -> MkvSubtitleTrack = { lang, ietf in
             MkvSubtitleTrack(
