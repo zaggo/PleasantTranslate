@@ -60,7 +60,7 @@ struct ImportSettingsView: View {
                                                     }
                                                 }
                                             } else {
-                                                Button("\(track.displayName) (Image-based, not supported)") {}
+                                                Button(track.displayName) {}
                                                     .disabled(true)
                                             }
                                         }
