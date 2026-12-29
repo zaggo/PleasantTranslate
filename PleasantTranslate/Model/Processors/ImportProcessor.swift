@@ -84,6 +84,16 @@ class ImportProcessor: Processor {
     override func defaultAction() {
         Task{ await selectFile() }
     }
+
+    override var canReprocess: Bool {
+        (rawSubtitles != nil || sourceFileUrl != nil) && cachedResult == nil && !processorState.isProcessing
+    }
+
+    override func reprocessAction() {
+        Task.detached {
+            await self.process()
+        }
+    }
     
     override var settingsView: AnyView {
         AnyView(

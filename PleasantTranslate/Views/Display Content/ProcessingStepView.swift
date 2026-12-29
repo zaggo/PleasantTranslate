@@ -59,6 +59,14 @@ struct ProcessingStepView<Content: View>: View {
                             Image(systemSymbol: .checkmarkCircleFill)
                                 .foregroundColor(Color(.systemGreen))
                         }
+                        if processor.canReprocess {
+                            Button {
+                                processor.reprocessAction()
+                            } label: {
+                                Image(systemSymbol: .arrowCounterclockwise)
+                            }
+                            .help(NSLocalizedString("Re-process with current settings", comment: ""))
+                        }
                         Button(processor.actionName) {
                             processor.defaultAction()
                         }

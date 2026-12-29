@@ -84,6 +84,10 @@ class Processor: ObservableObject, Codable, Identifiable {
         }
     }
 
+    var canReprocess: Bool { false }
+
+    func reprocessAction() {}
+
     @discardableResult
     func process() async -> VersionedProcessingResult? {
         await process(ifOutdated: nil)

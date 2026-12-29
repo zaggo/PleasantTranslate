@@ -214,6 +214,24 @@ final class ImportProcessorTests: XCTestCase {
         XCTAssertNil(ImportProcessor.twoLetterLanguageCode(from: makeTrack("und", nil)))
     }
 
+    func testCanReprocessIsTrueAfterSettingsChangeWithExistingImport() async {
+        let processor = await makeProcessor(htmlTagHandling: .purge, rawSubtitles: sampleSRT)
+        let isInitiallyReprocessable = await MainActor.run { processor.canReprocess }
+        XCTAssertTrue(isInitiallyReprocessable)
+
+        _ = await processor.process()
+        let canReprocessAfterProcess = await MainActor.run { processor.canReprocess }
+        XCTAssertFalse(canReprocessAfterProcess)
+
+        await MainActor.run {
+            processor.htmlTagHandling = .dontPurge
+        }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+
+        let canReprocessAfterSettingChange = await MainActor.run { processor.canReprocess }
+        XCTAssertTrue(canReprocessAfterSettingChange)
+    }
+
     // MARK: - Synthetic MKV Helpers
 
     private var tempFiles: [URL] = []
