@@ -225,7 +225,7 @@ class ImportProcessor: Processor {
                     return .failure(ProcessorError.noSupportedMkvSubtitleTracks)
                 }
 
-                let extractionProgress = Progress(totalUnitCount: 1)
+                let extractionProgress = Progress(totalUnitCount: 1000)
                 await MainActor.run {
                     self.applySourceLanguage(from: selectedTrack)
                     self.progress = extractionProgress
@@ -236,7 +236,12 @@ class ImportProcessor: Processor {
                         try MkvSubtitleReader.extractSubtitles(
                             from: url,
                             trackNumber: trackNumber,
-                            progress: extractionProgress
+                            onProgress: { fraction in
+                                let completed = Int64((fraction * 1000).rounded())
+                                Task { @MainActor in
+                                    extractionProgress.completedUnitCount = completed
+                                }
+                            }
                         )
                     }.value
                 } catch {

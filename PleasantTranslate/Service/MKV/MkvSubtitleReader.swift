@@ -126,11 +126,13 @@ struct MkvSubtitleReader {
     static func extractSubtitles(
         from url: URL,
         trackNumber: Int,
-        progress: Progress? = nil
+        onProgress: (@Sendable (Double) -> Void)? = nil
     ) throws -> String {
         let reader = try EbmlReader(url: url)
-        progress?.totalUnitCount = Int64(min(reader.fileSize, UInt64(Int64.max)))
-        progress?.completedUnitCount = 0
+        let totalSize = max(reader.fileSize, 1)
+        let reportStep = max(totalSize / 200, 65_536)
+        var nextReportOffset: UInt64 = 0
+        onProgress?(0)
         let segmentHeader = try readAndValidateContainerHeader(reader: reader)
 
         let segmentStart = segmentHeader.dataOffset
@@ -204,7 +206,13 @@ struct MkvSubtitleReader {
                     hasKnownSize: header.endOffset != nil,
                     timestampScale: timestampScale,
                     targetTrack: track,
-                    cues: &rawCues
+                    cues: &rawCues,
+                    onBlockOffset: { blockOffset in
+                        if blockOffset >= nextReportOffset {
+                            onProgress?(min(Double(blockOffset) / Double(totalSize), 1.0))
+                            nextReportOffset = blockOffset + reportStep
+                        }
+                    }
                 )
                 if header.endOffset == nil {
                     offset = nextOffset
@@ -224,7 +232,7 @@ struct MkvSubtitleReader {
             throw MkvReaderError.trackNotFound(trackNumber)
         }
 
-        progress?.completedUnitCount = progress?.totalUnitCount ?? 0
+        onProgress?(1.0)
         return formatSrt(cues: rawCues)
     }
 
@@ -638,12 +646,14 @@ struct MkvSubtitleReader {
         hasKnownSize: Bool,
         timestampScale: UInt64,
         targetTrack: MkvSubtitleTrack,
-        cues: inout [RawCue]
+        cues: inout [RawCue],
+        onBlockOffset: ((UInt64) -> Void)? = nil
     ) throws -> UInt64 {
         var clusterTimestamp: UInt64 = 0
         var offset = start
 
         while offset < end {
+            onBlockOffset?(offset)
             let header = try reader.readHeader(at: offset)
             if !hasKnownSize && !clusterChildIDs.contains(header.id) {
                 return offset
