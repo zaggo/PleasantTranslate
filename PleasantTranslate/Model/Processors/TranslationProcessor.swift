@@ -289,6 +289,12 @@ class TranslationProcessor: Processor {
                 self.toTranslateCharacterCount = originalSentences.reduce(0, { $0 + $1.text.count }) * languageCount
             }
 
+            let sentenceCount = Int64(originalSentences.count)
+            let primaryProgress = Progress(
+                totalUnitCount: sentenceCount,
+                parent: progress,
+                pendingUnitCount: sentenceCount
+            )
             let primaryResult = try await translateSentences(
                 originalSentences,
                 sourceCode: sourceCode,
@@ -296,7 +302,7 @@ class TranslationProcessor: Processor {
                 document: document,
                 apiKey: apiKey,
                 supportedSourceLanguages: supportedSourceLanguages,
-                progress: progress,
+                progress: primaryProgress,
                 translationContext: nil,
                 resolveContextIfNeeded: true
             )
@@ -306,6 +312,11 @@ class TranslationProcessor: Processor {
             var secondaryUsage: TranslationUsageSummary? = nil
 
             if let secondaryHandler {
+                let secondaryProgress = Progress(
+                    totalUnitCount: sentenceCount,
+                    parent: progress,
+                    pendingUnitCount: sentenceCount
+                )
                 let secondaryResult = try await translateSentences(
                     originalSentences,
                     sourceCode: sourceCode,
@@ -313,7 +324,7 @@ class TranslationProcessor: Processor {
                     document: document,
                     apiKey: apiKey,
                     supportedSourceLanguages: supportedSourceLanguages,
-                    progress: progress,
+                    progress: secondaryProgress,
                     translationContext: primaryResult.resolvedContext,
                     resolveContextIfNeeded: false
                 )
