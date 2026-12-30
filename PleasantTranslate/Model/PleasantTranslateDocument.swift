@@ -171,7 +171,7 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
             return .none
         case nil:
             if let mergeProcessor = processors.first(where: { $0 is MergeProcessor }) as? MergeProcessor,
-               mergeProcessor.isEnabled {
+               mergeProcessor.legacyDecodedIsEnabled {
                 return .source
             }
             return .none

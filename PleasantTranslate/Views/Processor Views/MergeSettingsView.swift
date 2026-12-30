@@ -26,9 +26,19 @@ import SwiftUI
 
 struct MergeSettingsView: View {
     var body: some View {
-        VStack {
-            Text("Processed Subtitles:")
-            Text("\(processor.processedSubtitlesCount)")
+        VStack(alignment: .leading, spacing: 6) {
+            if !processor.isEnabled {
+                Text("Select a second language via + in Project Settings to enable multilingual merge.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            } else {
+                if let modeDescription = processor.activeModeDescription {
+                    Text(modeDescription)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                Text("Processed Subtitles: \(processor.processedSubtitlesCount)")
+            }
         }
     }
     
