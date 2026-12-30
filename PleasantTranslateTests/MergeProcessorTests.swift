@@ -122,4 +122,93 @@ final class MergeProcessorTests: XCTestCase {
         XCTAssertEqual(merged[0].lines, ["こんにちは", "Hallo"])
         XCTAssertEqual(merged[1].lines, ["さようなら"])
     }
+
+    @MainActor
+    func testMergeDisabledAcceptsSubtitleArrayFallback() async throws {
+        let document = PleasantTranslateDocument()
+        document.targetLanguage = JapaneseTargetLanguageHandler.self
+        document.secondaryTargetLanguage = .none
+
+        let mergeProcessor = try XCTUnwrap(document.processors.first(where: { $0 is MergeProcessor }) as? MergeProcessor)
+        let subtitles = [
+            Subtitle(id: "1", timecode: .sample, lines: ["こんにちは"]),
+            Subtitle(id: "2", timecode: .sample, lines: ["さようなら"])
+        ]
+
+        let result = await mergeProcessor.process(input: subtitles)
+        let merged = try XCTUnwrap(try result.get() as? [Subtitle])
+        XCTAssertEqual(merged, subtitles)
+    }
+
+    @MainActor
+    func testMergeWrongInputFormatErrors() async throws {
+        let document = PleasantTranslateDocument()
+        document.targetLanguage = JapaneseTargetLanguageHandler.self
+        let mergeProcessor = try XCTUnwrap(document.processors.first(where: { $0 is MergeProcessor }) as? MergeProcessor)
+
+        // [Subtitle] fallback is rejected when merge is enabled
+        document.secondaryTargetLanguage = .source
+        let arrayResult = await mergeProcessor.process(input: [Subtitle(id: "1", timecode: .sample, lines: ["こんにちは"])])
+        if case .failure(let error as ProcessorError) = arrayResult {
+            XCTAssertEqual(error, .wrongInputFormat)
+        } else {
+            XCTFail("Expected ProcessorError.wrongInputFormat for [Subtitle] input when enabled")
+        }
+
+        // nil secondary in .target mode is rejected
+        document.secondaryTargetLanguage = .target(GermanTargetLanguageHandler.self)
+        let outputWithoutSecondary = SplitTranslationsOutput(
+            primary: [Subtitle(id: "1", timecode: .sample, lines: ["こんにちは"])],
+            secondary: nil,
+            primaryLanguageCode: JapaneseTargetLanguageHandler.twoLetterCode,
+            secondaryLanguageCode: nil
+        )
+        let nilSecondaryResult = await mergeProcessor.process(input: outputWithoutSecondary)
+        if case .failure(let error as ProcessorError) = nilSecondaryResult {
+            XCTAssertEqual(error, .wrongInputFormat)
+        } else {
+            XCTFail("Expected ProcessorError.wrongInputFormat when secondary is nil in .target mode")
+        }
+    }
+
+    @MainActor
+    func testReactiveBindingUpdatesAndInvalidatesCachedResult() async throws {
+        let document = PleasantTranslateDocument()
+        document.targetLanguage = JapaneseTargetLanguageHandler.self
+        document.secondaryTargetLanguage = .none
+
+        let mergeProcessor = try XCTUnwrap(document.processors.first(where: { $0 is MergeProcessor }) as? MergeProcessor)
+        XCTAssertFalse(mergeProcessor.isEnabled)
+        XCTAssertNil(mergeProcessor.activeModeDescription)
+
+        let purgeCCProcessor = try XCTUnwrap(document.processors.first(where: { $0 is PurgeCCProcessor }) as? PurgeCCProcessor)
+        purgeCCProcessor.isEnabled = false
+        await purgeCCProcessor.processAndCacheResultsForUnitTest(input: [
+            Subtitle(id: "1", timecode: .sample, lines: ["Hello"])
+        ])
+
+        document.secondaryTargetLanguage = .source
+        XCTAssertTrue(mergeProcessor.isEnabled)
+        XCTAssertEqual(mergeProcessor.activeModeDescription, "Japanese + Source")
+
+        let input = SplitTranslationsOutput(
+            primary: [Subtitle(id: "1", timecode: .sample, lines: ["こんにちは"])],
+            secondary: nil,
+            primaryLanguageCode: JapaneseTargetLanguageHandler.twoLetterCode,
+            secondaryLanguageCode: nil
+        )
+        await mergeProcessor.processAndCacheResultsForUnitTest(input: input)
+        XCTAssertNotNil(mergeProcessor.cachedResult)
+        XCTAssertEqual(mergeProcessor.processedSubtitlesCount, 1)
+
+        // Switching from .source to .target keeps isEnabled == true, but must still invalidate cachedResult
+        document.secondaryTargetLanguage = .target(GermanTargetLanguageHandler.self)
+        XCTAssertTrue(mergeProcessor.isEnabled)
+        XCTAssertEqual(mergeProcessor.activeModeDescription, "Japanese + German")
+
+        await Task.yield()
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertNil(mergeProcessor.cachedResult)
+        XCTAssertEqual(mergeProcessor.processedSubtitlesCount, 0)
+    }
 }

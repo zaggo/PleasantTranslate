@@ -82,19 +82,19 @@ class MergeProcessor: Processor {
 
     // MARK: - Processor
     override func process(input: Any?) async -> Result<Any, Error> {
+        let mode = document?.secondaryTargetLanguage ?? .none
         let primary: [Subtitle]
         let secondary: [Subtitle]?
         if let output = input as? SplitTranslationsOutput {
             primary = output.primary
             secondary = output.secondary
-        } else if let subtitles = input as? [Subtitle], !isEnabled {
+        } else if let subtitles = input as? [Subtitle], mode == .none {
             primary = subtitles
             secondary = nil
         } else {
             return .failure(ProcessorError.wrongInputFormat)
         }
 
-        let mode = document?.secondaryTargetLanguage ?? .none
         switch mode {
         case .none:
             return .success(primary)
@@ -132,9 +132,19 @@ class MergeProcessor: Processor {
     }
 
     private func bindDocumentSettings(document: PleasantTranslateDocument) {
+        bindings.removeAll()
+
         document.$secondaryTargetLanguage
             .map { $0 != .none }
             .assign(to: &$isEnabled)
+
+        document.$secondaryTargetLanguage
+            .dropFirst()
+            .sink { [weak self] _ in
+                guard let self else { return }
+                Task { await self.resetProcessor() }
+            }
+            .store(in: &bindings)
 
         Publishers.CombineLatest(document.$targetLanguage, document.$secondaryTargetLanguage)
             .map { primary, secondary -> String? in
@@ -161,6 +171,7 @@ class MergeProcessor: Processor {
 
     // MARK: - iVars
     private(set) var legacyDecodedIsEnabled: Bool = false
+    private var bindings = Set<AnyCancellable>()
     
     // MARK: - Constants
     private enum CodingKeys: CodingKey {
