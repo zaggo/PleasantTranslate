@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A10000022F00000100000001 /* TestTranslatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000012F00000100000001 /* TestTranslatorTests.swift */; };
+		A10000022F00000100000099 /* ApiKeyStorageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000012F00000100000099 /* ApiKeyStorageTests.swift */; };
 		A10000042F00000100000001 /* TestTranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000032F00000100000001 /* TestTranslator.swift */; };
 		A10000062F00000100000001 /* OpenAiTranslatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000052F00000100000001 /* OpenAiTranslatorTests.swift */; };
 		A10000082F00000100000001 /* GeminiTranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000072F00000100000001 /* GeminiTranslator.swift */; };
@@ -174,6 +175,7 @@
 
 /* Begin PBXFileReference section */
 		A10000012F00000100000001 /* TestTranslatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestTranslatorTests.swift; sourceTree = "<group>"; };
+		A10000012F00000100000099 /* ApiKeyStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApiKeyStorageTests.swift; sourceTree = "<group>"; };
 		A10000032F00000100000001 /* TestTranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestTranslator.swift; sourceTree = "<group>"; };
 		A10000052F00000100000001 /* OpenAiTranslatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAiTranslatorTests.swift; sourceTree = "<group>"; };
 		A10000072F00000100000001 /* GeminiTranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeminiTranslator.swift; sourceTree = "<group>"; };
@@ -479,6 +481,7 @@
 				E2ADE0A929699D1200851A01 /* StringUtilitiesTests.swift */,
 				E24DE5CB29B925F200966EE4 /* SplitTranslationProcessorTests.swift */,
 				A10000012F00000100000001 /* TestTranslatorTests.swift */,
+				A10000012F00000100000099 /* ApiKeyStorageTests.swift */,
 				A10000052F00000100000001 /* OpenAiTranslatorTests.swift */,
 				A10000092F00000100000001 /* GeminiTranslatorTests.swift */,
 				A100000B2F00000100000001 /* DeeplTranslatorTests.swift */,
@@ -927,6 +930,7 @@
 				E2ADE05D2966FFA600851A01 /* PurgeCCProcessorTests.swift in Sources */,
 				E2ADE04F29660CD100851A01 /* SharedTestUtilities.swift in Sources */,
 				A10000022F00000100000001 /* TestTranslatorTests.swift in Sources */,
+				A10000022F00000100000099 /* ApiKeyStorageTests.swift in Sources */,
 				A10000062F00000100000001 /* OpenAiTranslatorTests.swift in Sources */,
 				A100000A2F00000100000001 /* GeminiTranslatorTests.swift in Sources */,
 				A100000C2F00000100000001 /* DeeplTranslatorTests.swift in Sources */,
