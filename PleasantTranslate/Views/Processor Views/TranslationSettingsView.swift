@@ -45,21 +45,7 @@ struct TranslationSettingsView: View {
             if let service = processor.document?.translationService, service.supportsTranslationContext {
                 translationContextView(supportsAuto: service.supportsAutoContextDetection)
             }
-            HStack {
-                Text("Glossary contains \(processor.glossary.count) translations")
-                Button("Clear") {
-                    showClearGlossaryConfirmation = true
-                }
-                .disabled(processor.glossary.isEmpty)
-            }
-            .alert("Clear Glossary?", isPresented: $showClearGlossaryConfirmation) {
-                Button("Clear", role: .destructive) {
-                    processor.clearGlossary()
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This will remove all \(processor.glossary.count) cached translations from the glossary.")
-            }
+            glossarySectionView
             if let progress = processor.progress {
                 ProgressView(progress)
             }
@@ -136,6 +122,78 @@ struct TranslationSettingsView: View {
         }
     }
 
+    @ViewBuilder
+    private var glossarySectionView: some View {
+        let primaryCode = processor.document?.targetLanguage.twoLetterCode
+        let secondaryHandler: (any TargetLanguageHandler.Type)? = {
+            if case .target(let handler) = processor.document?.secondaryTargetLanguage {
+                return handler
+            }
+            return nil
+        }()
+
+        VStack(alignment: .leading, spacing: 4) {
+            if let secondaryHandler, let primaryCode, let primaryName = processor.document?.targetLanguage.displayName {
+                let primaryCount = processor.glossariesByTarget[primaryCode]?.count ?? 0
+                let secondaryCode = secondaryHandler.twoLetterCode
+                let secondaryCount = processor.glossariesByTarget[secondaryCode]?.count ?? 0
+
+                HStack {
+                    Text("Glossary (\(primaryName)): \(primaryCount) translations")
+                    Button("Clear") {
+                        pendingClearTarget = (code: primaryCode, name: primaryName, count: primaryCount)
+                    }
+                    .disabled(primaryCount == 0)
+                }
+                HStack {
+                    Text("Glossary (\(secondaryHandler.displayName)): \(secondaryCount) translations")
+                    Button("Clear") {
+                        pendingClearTarget = (code: secondaryCode, name: secondaryHandler.displayName, count: secondaryCount)
+                    }
+                    .disabled(secondaryCount == 0)
+                }
+            } else {
+                HStack {
+                    Text("Glossary contains \(processor.glossary.count) translations")
+                    Button("Clear") {
+                        if let primaryCode, let primaryName = processor.document?.targetLanguage.displayName {
+                            pendingClearTarget = (code: primaryCode, name: primaryName, count: processor.glossary.count)
+                        } else {
+                            showClearAllGlossaryConfirmation = true
+                        }
+                    }
+                    .disabled(processor.glossary.isEmpty)
+                }
+            }
+        }
+        .alert("Clear Glossary?", isPresented: Binding(
+            get: { pendingClearTarget != nil },
+            set: { if !$0 { pendingClearTarget = nil } }
+        )) {
+            Button("Clear", role: .destructive) {
+                if let target = pendingClearTarget {
+                    processor.clearGlossary(for: target.code)
+                    pendingClearTarget = nil
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                pendingClearTarget = nil
+            }
+        } message: {
+            if let target = pendingClearTarget {
+                Text("This will remove all \(target.count) cached translations for \(target.name) from the glossary.")
+            }
+        }
+        .alert("Clear Glossary?", isPresented: $showClearAllGlossaryConfirmation) {
+            Button("Clear", role: .destructive) {
+                processor.clearGlossary()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This will remove all \(processor.glossary.count) cached translations from the glossary.")
+        }
+    }
+
     private func formatUsageText(_ usage: TranslationUsageSummary, isEstimate: Bool) -> String {
         let prefix = isEstimate ? "Est. usage: ~" : "Usage: "
         let tokensPart = "\(prefix)\(usage.promptTokens) in / \(isEstimate ? "~" : "")\(usage.completionTokens) out tokens"
@@ -150,7 +208,8 @@ struct TranslationSettingsView: View {
     @AppStorage(GeminiTranslator.modelDefaultsKey) private var selectedGeminiModel: String = GeminiTranslator.defaultModel
     @AppStorage(GeminiTranslator.batchSizeDefaultsKey) private var selectedGeminiBatchSize: Int = GeminiBatchSizeOption.oneThousand.rawValue
     @State private var showApiKeyManager: Bool = false
-    @State private var showClearGlossaryConfirmation: Bool = false
+    @State private var showClearAllGlossaryConfirmation: Bool = false
+    @State private var pendingClearTarget: (code: LanguageTwoLetterCode, name: String, count: Int)? = nil
 }
 
 #if DEBUG
