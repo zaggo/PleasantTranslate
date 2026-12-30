@@ -25,30 +25,86 @@
 import SwiftUI
 
 struct SplitTranslationsIssuesView: View {
+    @ObservedObject var processor: SplitTranslationsProcessor
+
+    private var splitOutput: SplitTranslationsOutput? {
+        guard let result = processor.cachedResult?.processingResult,
+              case .success(let output as SplitTranslationsOutput) = result else {
+            return nil
+        }
+        return output
+    }
+
+    private var activeLanguageCode: LanguageTwoLetterCode? {
+        guard let output = splitOutput else { return nil }
+        if let selected = processor.selectedDisplayLanguage,
+           selected == output.primaryLanguageCode || selected == output.secondaryLanguageCode {
+            return selected
+        }
+        return output.primaryLanguageCode
+    }
+
+    private var isShowingSecondary: Bool {
+        guard let output = splitOutput,
+              output.secondary != nil,
+              let secondaryCode = output.secondaryLanguageCode else {
+            return false
+        }
+        return activeLanguageCode == secondaryCode
+    }
+
+    private var displayedIssues: [SplitTranslationsProcessor.Issue] {
+        isShowingSecondary ? processor.secondaryIssues : processor.issues
+    }
+
+    private var displayedSubtitles: [Subtitle] {
+        isShowingSecondary ? processor.secondaryTranslatedSubtitles : processor.translatedSubtitles
+    }
+
     var body: some View {
-        if processor.issues.isEmpty {
-            Text("No Issues")
-                .font(.headline)
-                .foregroundColor(.secondary)
-        } else {
-            ScrollView {
-                LazyVStack(alignment: .leading) {
-                    ForEach(processor.issues) { issue in
-                        VStack(spacing: 10) {
-                            Text(issue.reason.displayString)
-                                .bold()
-                            SplitIssueView(sentence: issue.sentence,
-                                           originalSubtitles: processor.originalSubtitles,
-                                           translatedSubtitles: processor.translatedSubtitles)
-                            Divider()
+        VStack(spacing: 8) {
+            if let output = splitOutput,
+               output.secondary != nil,
+               let secondaryCode = output.secondaryLanguageCode,
+               let activeCode = activeLanguageCode {
+                Picker("Target Language", selection: Binding(
+                    get: { activeCode },
+                    set: { processor.selectedDisplayLanguage = $0 }
+                )) {
+                    Text("\(processor.languageDisplayName(for: output.primaryLanguageCode)) (\(processor.issues.count))")
+                        .tag(output.primaryLanguageCode)
+                    Text("\(processor.languageDisplayName(for: secondaryCode)) (\(processor.secondaryIssues.count))")
+                        .tag(secondaryCode)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal)
+                .padding(.top, 8)
+            }
+
+            if displayedIssues.isEmpty {
+                Text("No Issues")
+                    .font(.headline)
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading) {
+                        ForEach(displayedIssues) { issue in
+                            VStack(spacing: 10) {
+                                Text(issue.reason.displayString)
+                                    .bold()
+                                SplitIssueView(sentence: issue.sentence,
+                                               originalSubtitles: processor.originalSubtitles,
+                                               translatedSubtitles: displayedSubtitles)
+                                Divider()
+                            }
                         }
                     }
                 }
             }
         }
     }
-    
-    @ObservedObject var processor: SplitTranslationsProcessor
 }
 
 #if DEBUG

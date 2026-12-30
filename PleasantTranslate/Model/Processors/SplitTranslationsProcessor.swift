@@ -35,7 +35,17 @@ class SplitTranslationsProcessor: Processor {
         document?.$targetLanguage
             .sink(receiveValue: { [weak self] _ in
                 guard let self else { return }
-                Task { await self.resetProcessor() }
+                Task { @MainActor in self.resetProcessor() }
+            })
+            .store(in: &bindings)
+
+        document?.$secondaryTargetLanguage
+            .map { $0.twoLetterCode }
+            .removeDuplicates()
+            .dropFirst()
+            .sink(receiveValue: { [weak self] _ in
+                guard let self else { return }
+                Task { @MainActor in self.resetProcessor() }
             })
             .store(in: &bindings)
 
@@ -43,12 +53,23 @@ class SplitTranslationsProcessor: Processor {
             .map { cachedResults in
                 guard let processResult = cachedResults?.processingResult,
                       case .success(let result) = processResult,
-                      let translatedSubtitles = result as? [Subtitle] else {
+                      let output = result as? SplitTranslationsOutput else {
                     return []
                 }
-                return translatedSubtitles
+                return output.primary
             }
             .assign(to: &$translatedSubtitles)
+
+        $cachedResult
+            .map { cachedResults in
+                guard let processResult = cachedResults?.processingResult,
+                      case .success(let result) = processResult,
+                      let output = result as? SplitTranslationsOutput else {
+                    return []
+                }
+                return output.secondary ?? []
+            }
+            .assign(to: &$secondaryTranslatedSubtitles)
     }
     
     
@@ -66,23 +87,23 @@ class SplitTranslationsProcessor: Processor {
         AnyView(
             ProcessingResultView(
                 processor: self,
-                content: { (content: [Subtitle]) in
-                    ScrollView {
-                        LazyVStack {
-                            ForEach(self.translatedSentences) { sentence in
-                                VStack {
-                                    TranslatedSubtitleView(sentence: sentence,
-                                                           originalSubtitles: self.originalSubtitles,
-                                                           translatedSubtitles: content,
-                                                           targetLanguageHandler: self.document?.targetLanguageHandler)
-                                    Divider()
-                                }
-                            }
-                        }
-                    }
+                content: { (content: SplitTranslationsOutput) in
+                    SplitTranslationsResultsContentView(processor: self, output: content)
                 }
             )
         )
+    }
+
+    func languageDisplayName(for code: LanguageTwoLetterCode) -> String {
+        if let option = document?.availableTargetLanguages.first(where: { $0.id == code }) {
+            return option.displayName
+        }
+        return Locale.current.localizedString(forLanguageCode: code) ?? code.uppercased()
+    }
+
+    func targetLanguageHandler(for code: LanguageTwoLetterCode) -> (any TargetLanguageHandler)? {
+        guard let document else { return nil }
+        return targetLanguageHandler(for: code, in: document)
     }
     
     override var alternativeResultsView: AnyView {
@@ -96,14 +117,18 @@ class SplitTranslationsProcessor: Processor {
     override func resetProcessor() {
         super.resetProcessor()
         issues.removeAll()
+        secondaryIssues.removeAll()
         numberOfSubtitles = 0
         originalSubtitles = []
         translatedSentences = []
+        secondaryTranslatedSentences = []
+        translatedSubtitles = []
+        secondaryTranslatedSubtitles = []
     }
     
     // MARK: - Processor
     override func process(input: Any?) async -> Result<Any, Error> {
-        guard let (translatedSentences, _) = input as? ([Sentence], [Sentence]) else {
+        guard let translationOutput = input as? TranslationOutput else {
             return .failure(ProcessorError.wrongInputFormat)
         }
         
@@ -117,15 +142,76 @@ class SplitTranslationsProcessor: Processor {
             return .failure(ProcessorError.missingInput)
         }
         
-        let targetLanguageHandler = document.targetLanguageHandler
+        let primaryHandler = targetLanguageHandler(for: translationOutput.primaryLanguageCode, in: document)
+            ?? document.targetLanguageHandler
         let preserveFormattingTags = (document.processors.first(where: { $0 is ImportProcessor }) as? ImportProcessor)?.htmlTagHandling == .keepBasicFormatting
+
+        let primaryResult = split(
+            sentences: translationOutput.primary,
+            originalSubtitles: originalSubtitles,
+            targetLanguageHandler: primaryHandler,
+            preserveFormattingTags: preserveFormattingTags
+        )
+
+        var secondaryResult: (subtitles: [Subtitle], issues: [Issue])?
+        var resolvedSecondaryCode: LanguageTwoLetterCode?
+        if let secondarySentences = translationOutput.secondary,
+           let secondaryCode = translationOutput.secondaryLanguageCode,
+           let secondaryHandler = targetLanguageHandler(for: secondaryCode, in: document) {
+            secondaryResult = split(
+                sentences: secondarySentences,
+                originalSubtitles: originalSubtitles,
+                targetLanguageHandler: secondaryHandler,
+                preserveFormattingTags: preserveFormattingTags
+            )
+            resolvedSecondaryCode = secondaryCode
+        }
+
+        let output = SplitTranslationsOutput(
+            primary: primaryResult.subtitles,
+            secondary: secondaryResult?.subtitles,
+            primaryLanguageCode: translationOutput.primaryLanguageCode,
+            secondaryLanguageCode: resolvedSecondaryCode
+        )
         
+        await MainActor.run {
+            self.translatedSubtitles = primaryResult.subtitles
+            self.secondaryTranslatedSubtitles = secondaryResult?.subtitles ?? []
+            self.numberOfSubtitles = primaryResult.subtitles.count
+            self.originalSubtitles = originalSubtitles
+            self.translatedSentences = translationOutput.primary
+            self.secondaryTranslatedSentences = secondaryResult != nil ? (translationOutput.secondary ?? []) : []
+            self.issues = primaryResult.issues
+            self.secondaryIssues = secondaryResult?.issues ?? []
+        }
+        
+        return .success(output)
+    }
+    
+    // MARK: - Service
+    private func targetLanguageHandler(for code: LanguageTwoLetterCode,
+                                       in document: PleasantTranslateDocument) -> (any TargetLanguageHandler)? {
+        if document.targetLanguage.twoLetterCode == code {
+            return document.targetLanguageHandler
+        }
+        if case .target(let handlerType) = document.secondaryTargetLanguage,
+           handlerType.twoLetterCode == code {
+            return handlerType.init()
+        }
+        return document.availableTargetLanguages.first(where: { $0.id == code })?.payload.init()
+    }
+
+    private func split(sentences: [Sentence],
+                       originalSubtitles: [Subtitle],
+                       targetLanguageHandler: any TargetLanguageHandler,
+                       preserveFormattingTags: Bool) -> (subtitles: [Subtitle], issues: [Issue]) {
         var translatedSubtitlesByIndex: [Int: Subtitle] = [:]
         var lineOffsetsBySubtitleIndex: [Int: Int] = [:]
         var lastSentenceBySubtitleIndex: [Int: Sentence] = [:]
         var outerTagsBySubtitleAndLine: [Int: [Int: [[String]]]] = [:]
+        var collectedIssues: [Issue] = []
         
-        for sentence in translatedSentences {
+        for sentence in sentences {
             let lineSplits = sentence.calculateSplits(subtitles: originalSubtitles,
                                                       targetLanguageHandler: targetLanguageHandler,
                                                       preserveFormattingTags: preserveFormattingTags)
@@ -145,7 +231,7 @@ class SplitTranslationsProcessor: Processor {
                 var line = isLineExisting ? translatedSubtitle.lines[lineSplit.lineIndex+lineOffset] : ""
                 var isVirtualSplit = lineSplit.isVirtualSplit
                 if splittedLines.isEmpty {
-                    await addIssue(.init(sentence: sentence, reason: .lessLines))
+                    collectedIssues.append(.init(sentence: sentence, reason: .lessLines))
                 } else {
                     let translatedLine = splittedLines.removeFirst()
                     let appended = targetLanguageHandler.append(senctenceWithText: translatedLine, to: line)
@@ -183,7 +269,7 @@ class SplitTranslationsProcessor: Processor {
                 if isVirtualSplit {
                     lineOffsetsBySubtitleIndex[lineSplit.subtitleIndex, default: 0] += 1
                     if translatedSubtitle.lines.count <= 2 {
-                        await addIssue(.init(sentence: sentence, reason: .longLineSplit))
+                        collectedIssues.append(.init(sentence: sentence, reason: .longLineSplit))
                     }
                 }
             }
@@ -209,25 +295,12 @@ class SplitTranslationsProcessor: Processor {
                 subtitle = subtitle.copyByReplacing(lines: wrappedLines)
             }
             if subtitle.lines.count > 2, let sentence = lastSentenceBySubtitleIndex[subtitleIndex] {
-                await addIssue(.init(sentence: sentence, reason: .moreThan2Lines))
+                collectedIssues.append(.init(sentence: sentence, reason: .moreThan2Lines))
             }
             translatedSubtitles.append(subtitle)
         }
-        
-        await MainActor.run {
-            self.translatedSubtitles = translatedSubtitles
-            self.numberOfSubtitles = translatedSubtitles.count
-            self.originalSubtitles = originalSubtitles
-            self.translatedSentences = translatedSentences
-        }
-        
-        return .success(translatedSubtitles)
-    }
-    
-    // MARK: - Service
-    @MainActor
-    private func addIssue(_ issue: Issue) {
-        self.issues.append(issue)
+
+        return (translatedSubtitles, collectedIssues)
     }
 
     private static func rebalanceLines(_ lines: [String],
@@ -408,11 +481,15 @@ class SplitTranslationsProcessor: Processor {
     // MARK: - Publishers
     @Published var numberOfSubtitles: Int = 0
     @Published var translatedSubtitles: [Subtitle] = []
+    @Published var secondaryTranslatedSubtitles: [Subtitle] = []
     @Published var issues: [Issue] = []
+    @Published var secondaryIssues: [Issue] = []
+    @Published var selectedDisplayLanguage: LanguageTwoLetterCode?
     
     // MARK: - iVars
     private(set) var originalSubtitles: [Subtitle] = []
     private(set) var translatedSentences: [Sentence] = []
+    private(set) var secondaryTranslatedSentences: [Sentence] = []
     private var bindings: [AnyCancellable] = []
 
     // MARK: - Helpers
@@ -440,6 +517,75 @@ extension SplitTranslationsProcessor.Issue.Reason {
             return "Long Line Split"
         case .moreThan2Lines:
             return "More than 2 lines"
+        }
+    }
+}
+
+private struct SplitTranslationsResultsContentView: View {
+    @ObservedObject var processor: SplitTranslationsProcessor
+    let output: SplitTranslationsOutput
+
+    private var activeLanguageCode: LanguageTwoLetterCode {
+        if let selected = processor.selectedDisplayLanguage,
+           selected == output.primaryLanguageCode || selected == output.secondaryLanguageCode {
+            return selected
+        }
+        return output.primaryLanguageCode
+    }
+
+    private var displayedSubtitles: [Subtitle] {
+        if let secondary = output.secondary,
+           let secondaryCode = output.secondaryLanguageCode,
+           activeLanguageCode == secondaryCode {
+            return secondary
+        }
+        return output.primary
+    }
+
+    private var displayedSentences: [Sentence] {
+        if let secondaryCode = output.secondaryLanguageCode,
+           activeLanguageCode == secondaryCode,
+           !processor.secondaryTranslatedSentences.isEmpty {
+            return processor.secondaryTranslatedSentences
+        }
+        return processor.translatedSentences
+    }
+
+    private var activeTargetLanguageHandler: (any TargetLanguageHandler)? {
+        processor.targetLanguageHandler(for: activeLanguageCode) ?? processor.document?.targetLanguageHandler
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if output.secondary != nil, let secondaryCode = output.secondaryLanguageCode {
+                Picker("Target Language", selection: Binding(
+                    get: { activeLanguageCode },
+                    set: { processor.selectedDisplayLanguage = $0 }
+                )) {
+                    Text(processor.languageDisplayName(for: output.primaryLanguageCode))
+                        .tag(output.primaryLanguageCode)
+                    Text(processor.languageDisplayName(for: secondaryCode))
+                        .tag(secondaryCode)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal)
+                .padding(.top, 8)
+            }
+
+            ScrollView {
+                LazyVStack {
+                    ForEach(displayedSentences) { sentence in
+                        VStack {
+                            TranslatedSubtitleView(sentence: sentence,
+                                                   originalSubtitles: processor.originalSubtitles,
+                                                   translatedSubtitles: displayedSubtitles,
+                                                   targetLanguageHandler: activeTargetLanguageHandler)
+                            Divider()
+                        }
+                    }
+                }
+            }
         }
     }
 }
