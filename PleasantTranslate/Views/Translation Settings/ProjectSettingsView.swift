@@ -41,7 +41,10 @@ struct ProjectSettingsView: View {
                     Image(systemSymbol: .arrowDown)
                     TranslatorMenu(document: document)
                     Image(systemSymbol: .arrowDown)
-                    TargetLanguageMenu(document: document)
+                    HStack(spacing: 4) {
+                        TargetLanguageMenu(document: document)
+                        SecondaryTargetLanguageMenu(document: document)
+                    }
                     if hasCachedSupportEntry {
                         Button("Re-check Language Support") {
                             recheckLanguageSupport()
@@ -60,7 +63,7 @@ struct ProjectSettingsView: View {
                     Image(systemSymbol: .arrowRight)
                     Text(document.translationService.displayName)
                     Image(systemSymbol: .arrowRight)
-                    Text(document.targetLanguage.displayName)
+                    Text(targetSummaryText)
                 }
                 .font(.footnote)
                 .padding(.leading, 3)
@@ -72,23 +75,46 @@ struct ProjectSettingsView: View {
             })
         .padding([.leading, .trailing])
     }
-    
+
+    private var targetSummaryText: String {
+        switch document.secondaryTargetLanguage {
+        case .none:
+            return document.targetLanguage.displayName
+        case .source:
+            return "\(document.targetLanguage.displayName) + \(document.sourceLanguage.displayName)"
+        case .target(let second):
+            return "\(document.targetLanguage.displayName) + \(second.displayName)"
+        }
+    }
+
+    private var checkedTargetLanguageCodes: [String] {
+        var targets = [document.targetLanguage.twoLetterCode]
+        if case .target(let second) = document.secondaryTargetLanguage {
+            targets.append(second.twoLetterCode)
+        }
+        return targets
+    }
+
     private var hasCachedSupportEntry: Bool {
-        supportStore.entry(
-            translator: document.translationService.identifier,
-            model: document.translationService.modelIdentifierForSupportCache,
-            source: document.sourceLanguage.twoLetterCode,
-            target: document.targetLanguage.twoLetterCode
-        ) != nil
+        checkedTargetLanguageCodes.contains { targetCode in
+            supportStore.entry(
+                translator: document.translationService.identifier,
+                model: document.translationService.modelIdentifierForSupportCache,
+                source: document.sourceLanguage.twoLetterCode,
+                target: targetCode
+            ) != nil
+        }
     }
 
     private func recheckLanguageSupport() {
-        supportStore.clear(
-            translator: document.translationService.identifier,
-            model: document.translationService.modelIdentifierForSupportCache,
-            source: document.sourceLanguage.twoLetterCode,
-            target: document.targetLanguage.twoLetterCode
-        )
+        for targetCode in checkedTargetLanguageCodes {
+            supportStore.clear(
+                translator: document.translationService.identifier,
+                model: document.translationService.modelIdentifierForSupportCache,
+                source: document.sourceLanguage.twoLetterCode,
+                target: targetCode
+            )
+        }
         if let translationProcessor = document.processors.first(where: { $0 is TranslationProcessor }) as? TranslationProcessor {
             Task { await translationProcessor.resetProcessor() }
         }
