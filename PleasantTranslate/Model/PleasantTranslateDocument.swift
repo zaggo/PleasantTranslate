@@ -28,6 +28,50 @@ import NaturalLanguage
 import os
 import Combine
 
+enum SecondaryTargetLanguage: Equatable {
+    case none
+    case source
+    case target(any TargetLanguageHandler.Type)
+
+    var twoLetterCode: String? {
+        switch self {
+        case .none, .source:
+            return nil
+        case .target(let handler):
+            return handler.twoLetterCode
+        }
+    }
+
+    var serializedValue: String {
+        switch self {
+        case .none:
+            return "none"
+        case .source:
+            return "source"
+        case .target(let handler):
+            return handler.twoLetterCode
+        }
+    }
+
+    var isTargetLanguage: Bool {
+        if case .target = self {
+            return true
+        }
+        return false
+    }
+
+    static func == (lhs: SecondaryTargetLanguage, rhs: SecondaryTargetLanguage) -> Bool {
+        switch (lhs, rhs) {
+        case (.none, .none), (.source, .source):
+            return true
+        case (.target(let lhsHandler), .target(let rhsHandler)):
+            return lhsHandler.twoLetterCode == rhsHandler.twoLetterCode
+        default:
+            return false
+        }
+    }
+}
+
 class PleasantTranslateDocument: FileDocument, ObservableObject {
     // MARK: - Initialization
     required init() {
@@ -57,19 +101,23 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
         logger.info("Document initialized with \(self.processors.count) processors")
     }
     
-    required init(configuration: ReadConfiguration) throws {
+    required convenience init(configuration: ReadConfiguration) throws {
         guard let data = configuration.file.regularFileContents else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        
+        try self.init(data: data)
+    }
+
+    init(data: Data) throws {
         let decoder = JSONDecoder()
         let dto = try decoder.decode(PleasantTranslateDocumentDTO.self, from: data)
         
         let initialTranslationService = translators
             .first(where: { $0.identifier == dto.translationService }) ?? DeeplTranslator.self
         self.translationService = initialTranslationService
-        self.targetLanguage = targetLanguageHandlers
+        let resolvedTargetLanguage = targetLanguageHandlers
             .first(where: { $0.twoLetterCode == dto.targetLanguage }) ?? JapaneseTargetLanguageHandler.self
+        self.targetLanguage = resolvedTargetLanguage
         if let resolved = Self.sourceLanguageHandler(for: dto.sourceLanguage),
            !resolved.isFallback || initialTranslationService.supportsFallbackSourceLanguages {
             self.sourceLanguage = resolved
@@ -94,8 +142,40 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
             }
         }
         self.processors = processors
+        self.secondaryTargetLanguage = Self.resolveSecondaryTargetLanguage(
+            dto.secondaryTargetLanguage,
+            primaryTargetLanguage: resolvedTargetLanguage,
+            targetLanguageHandlers: targetLanguageHandlers,
+            processors: processors
+        )
         addBindings()
         logger.info("Document loaded with \(self.processors.count) processors")
+    }
+
+    private static func resolveSecondaryTargetLanguage(
+        _ serializedValue: String?,
+        primaryTargetLanguage: any TargetLanguageHandler.Type,
+        targetLanguageHandlers: [any TargetLanguageHandler.Type],
+        processors: [Processor]
+    ) -> SecondaryTargetLanguage {
+        switch serializedValue {
+        case "source":
+            return .source
+        case "none":
+            return .none
+        case .some(let code):
+            if let handler = targetLanguageHandlers.first(where: { $0.twoLetterCode == code }),
+               handler.twoLetterCode != primaryTargetLanguage.twoLetterCode {
+                return .target(handler)
+            }
+            return .none
+        case nil:
+            if let mergeProcessor = processors.first(where: { $0 is MergeProcessor }) as? MergeProcessor,
+               mergeProcessor.isEnabled {
+                return .source
+            }
+            return .none
+        }
     }
     
     private func addBindings() {
@@ -189,7 +269,21 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
         didSet { Self.lastSourceLanguage = sourceLanguage.twoLetterCode }
     }
     @Published var targetLanguage: any TargetLanguageHandler.Type {
-        didSet { Self.lastTargetLanguage = targetLanguage.twoLetterCode }
+        didSet {
+            Self.lastTargetLanguage = targetLanguage.twoLetterCode
+            if case .target(let second) = secondaryTargetLanguage,
+               second.twoLetterCode == targetLanguage.twoLetterCode {
+                secondaryTargetLanguage = .none
+            }
+        }
+    }
+    @Published var secondaryTargetLanguage: SecondaryTargetLanguage = .none {
+        didSet {
+            if case .target(let second) = secondaryTargetLanguage,
+               second.twoLetterCode == targetLanguage.twoLetterCode {
+                secondaryTargetLanguage = .none
+            }
+        }
     }
     @Published var translationService: any Translator.Type {
         didSet {
