@@ -28,15 +28,28 @@ import SFSafeSymbols
 struct TargetLanguageMenu: View {
     var body: some View {
         Menu {
-            ForEach(document.availableTargetLanguages) { option in
-                Button(option.displayName + supportBadge(for: option.id, document: document, supportStore: supportStore), action: {
-                    document.targetLanguage = option.payload
-                })
+            Picker("", selection: selectedTargetCodeBinding) {
+                ForEach(document.availableTargetLanguages) { option in
+                    Text(option.displayName + supportBadge(for: option.id, document: document, supportStore: supportStore))
+                        .tag(option.id)
+                }
             }
+            .labelsHidden()
         } label: {
             Label(document.targetLanguage.displayName,
                   systemSymbol: .ear)
         }
+    }
+
+    private var selectedTargetCodeBinding: Binding<String> {
+        Binding(
+            get: { document.targetLanguage.twoLetterCode },
+            set: { newCode in
+                if let option = document.availableTargetLanguages.first(where: { $0.id == newCode }) {
+                    document.targetLanguage = option.payload
+                }
+            }
+        )
     }
 
     @ObservedObject var document: PleasantTranslateDocument
@@ -46,18 +59,18 @@ struct TargetLanguageMenu: View {
 struct SecondaryTargetLanguageMenu: View {
     var body: some View {
         Menu {
-            Button(NSLocalizedString("None", comment: "")) {
-                document.secondaryTargetLanguage = .none
+            Picker("", selection: selectedSecondaryKeyBinding) {
+                Text(NSLocalizedString("None", comment: ""))
+                    .tag("none")
+                Text(String(format: NSLocalizedString("Source (%@)", comment: ""), document.sourceLanguage.displayName))
+                    .tag("source")
+                Divider()
+                ForEach(document.availableTargetLanguages.filter { $0.id != document.targetLanguage.twoLetterCode }) { option in
+                    Text(option.displayName + supportBadge(for: option.id, document: document, supportStore: supportStore))
+                        .tag(option.id)
+                }
             }
-            Button(String(format: NSLocalizedString("Source (%@)", comment: ""), document.sourceLanguage.displayName)) {
-                document.secondaryTargetLanguage = .source
-            }
-            Divider()
-            ForEach(document.availableTargetLanguages.filter { $0.id != document.targetLanguage.twoLetterCode }) { option in
-                Button(option.displayName + supportBadge(for: option.id, document: document, supportStore: supportStore), action: {
-                    document.secondaryTargetLanguage = .target(option.payload)
-                })
-            }
+            .labelsHidden()
         } label: {
             switch document.secondaryTargetLanguage {
             case .none:
@@ -69,6 +82,24 @@ struct SecondaryTargetLanguageMenu: View {
             }
         }
         .accessibilityLabel(NSLocalizedString("Secondary Target Language", comment: ""))
+    }
+
+    private var selectedSecondaryKeyBinding: Binding<String> {
+        Binding(
+            get: { document.secondaryTargetLanguage.serializedValue },
+            set: { newValue in
+                switch newValue {
+                case "none":
+                    document.secondaryTargetLanguage = .none
+                case "source":
+                    document.secondaryTargetLanguage = .source
+                default:
+                    if let option = document.availableTargetLanguages.first(where: { $0.id == newValue }) {
+                        document.secondaryTargetLanguage = .target(option.payload)
+                    }
+                }
+            }
+        )
     }
 
     @ObservedObject var document: PleasantTranslateDocument
@@ -87,9 +118,9 @@ private func supportBadge(
         target: targetCode
     ) {
     case .supported:
-        return " ✓"
+        return " (✓)"
     case .unsupported:
-        return " ✕"
+        return " (✕)"
     case nil:
         return ""
     }

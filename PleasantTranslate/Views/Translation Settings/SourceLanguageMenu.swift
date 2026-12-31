@@ -27,24 +27,37 @@ import SwiftUI
 struct SourceLanguageMenu: View {
     var body: some View {
         Menu {
-            ForEach(document.explicitSourceLanguages) { option in
-                Button(option.displayName + supportBadge(for: option.id), action: {
-                    document.sourceLanguage = option.payload
-                })
-            }
-            if document.translationService.supportsFallbackSourceLanguages {
-                Divider()
-                ForEach(document.fallbackSourceLanguages) { option in
-                    let baseLabel = String(localized: "\(option.displayName) (Generic)")
-                    Button(baseLabel + supportBadge(for: option.id), action: {
-                        document.sourceLanguage = option.payload
-                    })
+            Picker("", selection: selectedSourceCodeBinding) {
+                ForEach(document.explicitSourceLanguages) { option in
+                    Text(option.displayName + supportBadge(for: option.id))
+                        .tag(option.id)
+                }
+                if document.translationService.supportsFallbackSourceLanguages {
+                    Divider()
+                    ForEach(document.fallbackSourceLanguages) { option in
+                        let baseLabel = String(localized: "\(option.displayName) (Generic)")
+                        Text(baseLabel + supportBadge(for: option.id))
+                            .tag(option.id)
+                    }
                 }
             }
+            .labelsHidden()
         } label: {
             Label(document.sourceLanguage.displayName,
                   systemSymbol: .mouth)
         }
+    }
+
+    private var selectedSourceCodeBinding: Binding<String> {
+        Binding(
+            get: { document.sourceLanguage.twoLetterCode },
+            set: { newCode in
+                if let option = document.explicitSourceLanguages.first(where: { $0.id == newCode })
+                    ?? document.fallbackSourceLanguages.first(where: { $0.id == newCode }) {
+                    document.sourceLanguage = option.payload
+                }
+            }
+        )
     }
 
     private func supportBadge(for sourceCode: String) -> String {
@@ -55,9 +68,9 @@ struct SourceLanguageMenu: View {
             target: document.targetLanguage.twoLetterCode
         ) {
         case .supported:
-            return " ✓"
+            return " (✓)"
         case .unsupported:
-            return " ✕"
+            return " (✕)"
         case nil:
             return ""
         }
