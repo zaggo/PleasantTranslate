@@ -28,28 +28,18 @@ import SFSafeSymbols
 struct TargetLanguageMenu: View {
     var body: some View {
         Menu {
-            Picker("", selection: selectedTargetCodeBinding) {
-                ForEach(document.availableTargetLanguages) { option in
+            ForEach(document.availableTargetLanguages) { option in
+                Toggle(isOn: Binding(
+                    get: { document.targetLanguage.twoLetterCode == option.id },
+                    set: { _ in document.targetLanguage = option.payload }
+                )) {
                     Text(option.displayName + supportBadge(for: option.id, document: document, supportStore: supportStore))
-                        .tag(option.id)
                 }
             }
-            .labelsHidden()
         } label: {
             Label(document.targetLanguage.displayName,
                   systemSymbol: .ear)
         }
-    }
-
-    private var selectedTargetCodeBinding: Binding<String> {
-        Binding(
-            get: { document.targetLanguage.twoLetterCode },
-            set: { newCode in
-                if let option = document.availableTargetLanguages.first(where: { $0.id == newCode }) {
-                    document.targetLanguage = option.payload
-                }
-            }
-        )
     }
 
     @ObservedObject var document: PleasantTranslateDocument
@@ -59,18 +49,27 @@ struct TargetLanguageMenu: View {
 struct SecondaryTargetLanguageMenu: View {
     var body: some View {
         Menu {
-            Picker("", selection: selectedSecondaryKeyBinding) {
+            Toggle(isOn: Binding(
+                get: { document.secondaryTargetLanguage == .none },
+                set: { _ in document.secondaryTargetLanguage = .none }
+            )) {
                 Text(NSLocalizedString("None", comment: ""))
-                    .tag("none")
+            }
+            Toggle(isOn: Binding(
+                get: { document.secondaryTargetLanguage == .source },
+                set: { _ in document.secondaryTargetLanguage = .source }
+            )) {
                 Text(String(format: NSLocalizedString("Source (%@)", comment: ""), document.sourceLanguage.displayName))
-                    .tag("source")
-                Divider()
-                ForEach(document.availableTargetLanguages.filter { $0.id != document.targetLanguage.twoLetterCode }) { option in
+            }
+            Divider()
+            ForEach(document.availableTargetLanguages.filter { $0.id != document.targetLanguage.twoLetterCode }) { option in
+                Toggle(isOn: Binding(
+                    get: { document.secondaryTargetLanguage.twoLetterCode == option.id },
+                    set: { _ in document.secondaryTargetLanguage = .target(option.payload) }
+                )) {
                     Text(option.displayName + supportBadge(for: option.id, document: document, supportStore: supportStore))
-                        .tag(option.id)
                 }
             }
-            .labelsHidden()
         } label: {
             switch document.secondaryTargetLanguage {
             case .none:
@@ -82,24 +81,6 @@ struct SecondaryTargetLanguageMenu: View {
             }
         }
         .accessibilityLabel(NSLocalizedString("Secondary Target Language", comment: ""))
-    }
-
-    private var selectedSecondaryKeyBinding: Binding<String> {
-        Binding(
-            get: { document.secondaryTargetLanguage.serializedValue },
-            set: { newValue in
-                switch newValue {
-                case "none":
-                    document.secondaryTargetLanguage = .none
-                case "source":
-                    document.secondaryTargetLanguage = .source
-                default:
-                    if let option = document.availableTargetLanguages.first(where: { $0.id == newValue }) {
-                        document.secondaryTargetLanguage = .target(option.payload)
-                    }
-                }
-            }
-        )
     }
 
     @ObservedObject var document: PleasantTranslateDocument

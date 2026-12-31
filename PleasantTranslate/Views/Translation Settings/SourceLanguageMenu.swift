@@ -27,37 +27,30 @@ import SwiftUI
 struct SourceLanguageMenu: View {
     var body: some View {
         Menu {
-            Picker("", selection: selectedSourceCodeBinding) {
-                ForEach(document.explicitSourceLanguages) { option in
+            ForEach(document.explicitSourceLanguages) { option in
+                Toggle(isOn: Binding(
+                    get: { document.sourceLanguage.twoLetterCode == option.id },
+                    set: { _ in document.sourceLanguage = option.payload }
+                )) {
                     Text(option.displayName + supportBadge(for: option.id))
-                        .tag(option.id)
                 }
-                if document.translationService.supportsFallbackSourceLanguages {
-                    Divider()
-                    ForEach(document.fallbackSourceLanguages) { option in
-                        let baseLabel = String(localized: "\(option.displayName) (Generic)")
+            }
+            if document.translationService.supportsFallbackSourceLanguages {
+                Divider()
+                ForEach(document.fallbackSourceLanguages) { option in
+                    let baseLabel = String(localized: "\(option.displayName) (Generic)")
+                    Toggle(isOn: Binding(
+                        get: { document.sourceLanguage.twoLetterCode == option.id },
+                        set: { _ in document.sourceLanguage = option.payload }
+                    )) {
                         Text(baseLabel + supportBadge(for: option.id))
-                            .tag(option.id)
                     }
                 }
             }
-            .labelsHidden()
         } label: {
             Label(document.sourceLanguage.displayName,
                   systemSymbol: .mouth)
         }
-    }
-
-    private var selectedSourceCodeBinding: Binding<String> {
-        Binding(
-            get: { document.sourceLanguage.twoLetterCode },
-            set: { newCode in
-                if let option = document.explicitSourceLanguages.first(where: { $0.id == newCode })
-                    ?? document.fallbackSourceLanguages.first(where: { $0.id == newCode }) {
-                    document.sourceLanguage = option.payload
-                }
-            }
-        )
     }
 
     private func supportBadge(for sourceCode: String) -> String {
