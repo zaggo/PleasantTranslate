@@ -36,17 +36,52 @@ class FoundationModelsTranslator: Translator {
         let requests = batch.map { TranslationSession.Request(sourceText: $0.sentence.text, clientIdentifier: "\($0.index)" ) }
         guard !requests.isEmpty else { return TranslationBatch() }
         if !isPrepared {
+            let availability = await LanguageAvailability().status(
+                from: Locale.Language(languageCode: Locale.LanguageCode(sourceLanguage)),
+                to: Locale.Language(languageCode: Locale.LanguageCode(targetLanguage))
+            )
+            logger.info("Apple TranslationSession prepareTranslation \(self.sourceLanguage)->\(self.targetLanguage) availability=\(String(describing: availability))")
             try await session.prepareTranslation()
             isPrepared = true
         }
         let response = try await session.translations(from: requests)
+        if response.count != batch.count {
+            logger.warning("Apple TranslationSession response count mismatch for \(self.sourceLanguage)->\(self.targetLanguage): expected \(batch.count), got \(response.count)")
+        }
+
+        let requestsById = Dictionary(uniqueKeysWithValues: batch.map { ("\($0.index)", $0) })
         var result = TranslationBatch()
-        for (translation, request) in zip(response, batch) {
+        var unchangedCount = 0
+        var firstUnchangedSample: String?
+
+        for (position, translation) in response.enumerated() {
+            let matchedRequest: TranslationRequest? = {
+                if let clientId = translation.clientIdentifier, let byId = requestsById[clientId] {
+                    return byId
+                }
+                return batch.indices.contains(position) ? batch[position] : nil
+            }()
+            guard let request = matchedRequest else { continue }
+
+            if translation.targetText == request.sentence.text {
+                unchangedCount += 1
+                if firstUnchangedSample == nil {
+                    firstUnchangedSample = request.sentence.text
+                }
+            }
+
             let translatedSentence = request.sentence.translate(with: translation.targetText)
             result.append(.init(index: request.index,
                                 sentence: translatedSentence,
                                 originalCharacterCount: request.originalCharacterCount))
         }
+
+        if unchangedCount > 0 {
+            logger.warning("Apple TranslationSession \(self.sourceLanguage)->\(self.targetLanguage): \(unchangedCount)/\(batch.count) items returned unchanged (sample: \(firstUnchangedSample ?? "", privacy: .public))")
+        } else {
+            logger.debug("Apple TranslationSession \(self.sourceLanguage)->\(self.targetLanguage): translated \(result.count)/\(batch.count) items")
+        }
+
         return result
     }
 
@@ -62,7 +97,7 @@ class FoundationModelsTranslator: Translator {
     private let jsonDecoder = JSONDecoder()
 
     // MARK: - Constants
-    let maxTranslationsPerRequest = 100
+    let maxTranslationsPerRequest = 20
     let executeParallelRequests = false
     static let needsApiKey = false
     static let supportsFallbackSourceLanguages = true
