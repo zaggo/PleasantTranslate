@@ -90,6 +90,25 @@ final class ImportProcessorTests: XCTestCase {
         XCTAssertEqual(output, sampleSRT)
     }
 
+    func testImportIso8859_1EncodedSrtFallsBackToWindowsCP1252() async throws {
+        let srtText = "1\r\n00:00:13,007 --> 00:00:16,920\r\nAls single wil je één ding:\r\nIsraëlische cafeïne, hè?\r\n"
+        let data = try XCTUnwrap(srtText.data(using: .isoLatin1))
+        let tempUrl = FileManager.default.temporaryDirectory
+            .appendingPathComponent("iso8859-1-\(UUID().uuidString).nl.srt")
+        try data.write(to: tempUrl)
+        defer { try? FileManager.default.removeItem(at: tempUrl) }
+
+        let processor = await MainActor.run { ImportProcessor.sample }
+        await processor.resetSourceFileUrl(tempUrl)
+        let result = await processor.process(input: nil)
+        let output: String = try extractProcessorResult(from: result)
+
+        XCTAssertEqual(
+            output,
+            "1\n00:00:13,007 --> 00:00:16,920\nAls single wil je één ding:\nIsraëlische cafeïne, hè?\n"
+        )
+    }
+
     func testDecodeLegacyImportProcessorDefaultsToPurge() throws {
         let json = """
         {

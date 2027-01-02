@@ -307,10 +307,15 @@ class ImportProcessor: Processor {
             guard encoding != .utf8 else { return rawString }
             return try rawString.convertedToUtf8()
         } catch {
-            if (error as NSError).domain == "NSCocoaErrorDomain"
-                && (error as NSError).code == 264
+            let nsError = error as NSError
+            let fallbackErrorCodes: Set<Int> = [
+                NSFileReadUnknownStringEncodingError,
+                NSFileReadCorruptFileError,
+                NSFileReadInapplicableStringEncodingError
+            ]
+            if nsError.domain == NSCocoaErrorDomain
+                && fallbackErrorCodes.contains(nsError.code)
                 && encoding != .windowsCP1252 {
-                
                 return try String(contentsOf: url, encoding: .windowsCP1252).convertedToUtf8()
             }
             logger.error("\(error)")
