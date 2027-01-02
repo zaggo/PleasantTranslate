@@ -107,7 +107,7 @@ enum TranslationContextHelper {
         "remux", "proper", "repack", "extended", "unrated", "hdr", "hdr10", "dv", "10bit"
     ]
 
-    private static let isoLanguageCodes: Set<String> = Set(Locale.isoLanguageCodes.map { $0.lowercased() })
+    private static let isoLanguageCodes: Set<String> = Set(Locale.LanguageCode.isoLanguageCodes.map { $0.identifier.lowercased() })
 
     static func cleanedTitleHint(from url: URL?) -> String? {
         guard let url else { return nil }

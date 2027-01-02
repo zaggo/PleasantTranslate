@@ -167,22 +167,24 @@ class SplitTranslationsProcessor: Processor {
             resolvedSecondaryCode = secondaryCode
         }
 
+        let finalSecondaryResult = secondaryResult
+
         let output = SplitTranslationsOutput(
             primary: primaryResult.subtitles,
-            secondary: secondaryResult?.subtitles,
+            secondary: finalSecondaryResult?.subtitles,
             primaryLanguageCode: translationOutput.primaryLanguageCode,
             secondaryLanguageCode: resolvedSecondaryCode
         )
         
         await MainActor.run {
             self.translatedSubtitles = primaryResult.subtitles
-            self.secondaryTranslatedSubtitles = secondaryResult?.subtitles ?? []
+            self.secondaryTranslatedSubtitles = finalSecondaryResult?.subtitles ?? []
             self.numberOfSubtitles = primaryResult.subtitles.count
             self.originalSubtitles = originalSubtitles
             self.translatedSentences = translationOutput.primary
-            self.secondaryTranslatedSentences = secondaryResult != nil ? (translationOutput.secondary ?? []) : []
+            self.secondaryTranslatedSentences = finalSecondaryResult != nil ? (translationOutput.secondary ?? []) : []
             self.issues = primaryResult.issues
-            self.secondaryIssues = secondaryResult?.issues ?? []
+            self.secondaryIssues = finalSecondaryResult?.issues ?? []
         }
         
         return .success(output)

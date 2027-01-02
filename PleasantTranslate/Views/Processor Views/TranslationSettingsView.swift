@@ -115,7 +115,7 @@ struct TranslationSettingsView: View {
                     .foregroundColor(.secondary)
             }
         }
-        .onChange(of: supportsAuto) { canAutoDetect in
+        .onChange(of: supportsAuto) { _, canAutoDetect in
             if !canAutoDetect, processor.contextMode == .auto {
                 processor.contextMode = .off
             }

@@ -116,7 +116,7 @@ struct ProjectSettingsView: View {
             )
         }
         if let translationProcessor = document.processors.first(where: { $0 is TranslationProcessor }) as? TranslationProcessor {
-            Task { await translationProcessor.resetProcessor() }
+            Task { translationProcessor.resetProcessor() }
         }
     }
 

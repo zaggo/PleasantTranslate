@@ -278,8 +278,9 @@ class TranslationProcessor: Processor {
                     glossarySource = sourceCode
                 }
             }
+            let primaryTargetCode = primaryHandler.twoLetterCode
             await MainActor.run {
-                glossaryTarget = primaryHandler.twoLetterCode
+                glossaryTarget = primaryTargetCode
             }
 
             let startTranslationAt = Date()
@@ -336,12 +337,14 @@ class TranslationProcessor: Processor {
             let endTranslationAt = Date()
             let duration = endTranslationAt.timeIntervalSince(startTranslationAt)
             let formattedDuration = durationFormatter.string(from: duration)
+            let totalTranslatedCharacters = primaryResult.translatedCharacters + secondaryTranslatedCharacters
+            let combinedUsage = combineUsage(primaryResult.usage, secondaryUsage)
 
             await MainActor.run {
                 self.processingTime = formattedDuration ?? String(format: NSLocalizedString("%1.1lf s", comment: ""), duration)
                 self.progress = nil
-                self.translatedCharacterCount = primaryResult.translatedCharacters + secondaryTranslatedCharacters
-                self.usageSummary = combineUsage(primaryResult.usage, secondaryUsage)
+                self.translatedCharacterCount = totalTranslatedCharacters
+                self.usageSummary = combinedUsage
             }
 
             let output = TranslationOutput(
