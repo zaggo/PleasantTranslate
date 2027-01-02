@@ -39,9 +39,18 @@ class TranslationProcessor: Processor {
         try super.init(from: decoder)
         
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        glossarySource = try container.decode(.glossarySource)
-        glossaryTarget = try container.decode(.glossaryTarget)
-        glossary = try container.decode(.glossary)
+        glossarySource = try container.decodeIfPresent(String.self, forKey: .glossarySource) ?? ""
+        glossaryTarget = try container.decodeIfPresent(String.self, forKey: .glossaryTarget) ?? ""
+        if let decodedGlossaries = try container.decodeIfPresent([LanguageTwoLetterCode: [String: String]].self, forKey: .glossariesByTarget) {
+            glossariesByTarget = decodedGlossaries
+        } else {
+            let legacyGlossary = try container.decodeIfPresent([String: String].self, forKey: .glossary) ?? [:]
+            if !legacyGlossary.isEmpty, !glossaryTarget.isEmpty {
+                glossariesByTarget = [glossaryTarget: legacyGlossary]
+            } else {
+                glossariesByTarget = [:]
+            }
+        }
         contextMode = try container.decodeIfPresent(.contextMode) ?? .off
         customContext = try container.decodeIfPresent(.customContext) ?? ""
         detectedContext = try container.decodeIfPresent(.detectedContext) ?? ""
@@ -60,6 +69,7 @@ class TranslationProcessor: Processor {
         try container.encode(glossarySource, forKey: .glossarySource)
         try container.encode(glossaryTarget, forKey: .glossaryTarget)
         try container.encode(glossary, forKey: .glossary)
+        try container.encode(glossariesByTarget, forKey: .glossariesByTarget)
         try container.encode(contextMode, forKey: .contextMode)
         try container.encode(customContext, forKey: .customContext)
         try container.encode(detectedContext, forKey: .detectedContext)
@@ -109,20 +119,18 @@ class TranslationProcessor: Processor {
         AnyView(
             ProcessingResultView(
                 processor: self,
-                content: { (content: ([Sentence], [Sentence])) in
-                    ScrollView {
-                        LazyVStack {
-                            ForEach(Array(zip(content.0, content.1)), id: \.0.id) { translation in
-                                VStack {
-                                    TranslationView(original: translation.1, translation: translation.0)
-                                    Divider()
-                                }
-                            }
-                        }
-                    }
+                content: { (content: TranslationOutput) in
+                    TranslationResultsContentView(processor: self, output: content)
                 }
             )
         )
+    }
+
+    func languageDisplayName(for code: LanguageTwoLetterCode) -> String {
+        if let option = document?.availableTargetLanguages.first(where: { $0.id == code }) {
+            return option.displayName
+        }
+        return Locale.current.localizedString(forLanguageCode: code) ?? code.uppercased()
     }
     
     @MainActor
@@ -133,10 +141,20 @@ class TranslationProcessor: Processor {
         self.usageSummary = nil
     }
 
+    /// Removes cached glossary translations for a specific target language and resets cached results.
+    @MainActor
+    func clearGlossary(for targetCode: LanguageTwoLetterCode) {
+        glossariesByTarget.removeValue(forKey: targetCode)
+        if targetCode == document?.targetLanguage.twoLetterCode {
+            glossaryTarget = ""
+        }
+        resetProcessor()
+    }
+
     /// Removes all cached glossary translations and resets cached translation results.
     @MainActor
     func clearGlossary() {
-        glossary = [:]
+        glossariesByTarget = [:]
         glossarySource = ""
         glossaryTarget = ""
         resetProcessor()
@@ -163,17 +181,42 @@ class TranslationProcessor: Processor {
             .removeDuplicates()
             .dropFirst()
             .map { _ in () }
-        let targetChanged = document.$targetLanguage
-            .map { $0.twoLetterCode }
-            .removeDuplicates()
-            .dropFirst()
-            .map { _ in () }
 
-        Publishers.Merge3(serviceChanged, sourceChanged, targetChanged)
+        Publishers.Merge(serviceChanged, sourceChanged)
             .sink { [weak self] in
                 self?.resetGlossaryAndProcessor()
             }
             .store(in: &documentBindings)
+
+        document.$targetLanguage
+            .map { $0.twoLetterCode }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                self?.resetProcessorOnMainActor()
+            }
+            .store(in: &documentBindings)
+
+        document.$secondaryTargetLanguage
+            .map { $0.twoLetterCode }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                self?.resetProcessorOnMainActor()
+            }
+            .store(in: &documentBindings)
+    }
+
+    private func resetProcessorOnMainActor() {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                self.resetProcessor()
+            }
+        } else {
+            Task { @MainActor in
+                self.resetProcessor()
+            }
+        }
     }
 
     private func resetGlossaryAndProcessor() {
@@ -192,21 +235,25 @@ class TranslationProcessor: Processor {
         guard let originalSentences = input as? [Sentence] else {
             return .failure(ProcessorError.wrongInputFormat)
         }
-        
+
         guard let document else {
             return .failure(ProcessorError.noDocument)
         }
-        
+
         do {
-            let progress = Progress(totalUnitCount: Int64(originalSentences.count))
+            let primaryHandler = document.targetLanguage
+            let secondaryHandler: (any TargetLanguageHandler.Type)? = {
+                if case .target(let handler) = document.secondaryTargetLanguage {
+                    return handler
+                }
+                return nil
+            }()
+
+            let languageCount = secondaryHandler != nil ? 2 : 1
+            let progress = Progress(totalUnitCount: Int64(originalSentences.count * languageCount))
             let apiKey = try resolveApiKey(for: document)
-
-            let translatorId = document.translationService.identifier
-            let modelId = document.translationService.modelIdentifierForSupportCache
             let sourceCode = document.sourceLanguage.twoLetterCode
-            let targetCode = document.targetLanguage.twoLetterCode
 
-            var resolvedSourceLanguage: String?
             if document.sourceLanguage.isFallback {
                 guard document.translationService.supportsFallbackSourceLanguages else {
                     throw TranslatorError.unsupportedSourceLanguage(
@@ -221,134 +268,247 @@ class TranslationProcessor: Processor {
                 urlSession: .shared
             )
 
-            var needsLLMPairVerification = false
-            if let supported = supportedSourceLanguages {
-                if let matchedCode = document.translationService.resolveSourceLanguageCode(
-                    sourceCode,
-                    supportedLanguages: supported
-                ) {
-                    LanguagePairSupportStore.shared.setStatus(
-                        .supported,
-                        reason: nil,
-                        translator: translatorId,
-                        model: modelId,
-                        source: sourceCode,
-                        target: targetCode
-                    )
-                    if document.sourceLanguage.isFallback {
-                        resolvedSourceLanguage = matchedCode
-                    }
-                } else {
-                    LanguagePairSupportStore.shared.setStatus(
-                        .unsupported,
-                        reason: nil,
-                        translator: translatorId,
-                        model: modelId,
-                        source: sourceCode,
-                        target: targetCode
-                    )
-                    throw TranslatorError.unsupportedSourceLanguage(
-                        languageName: document.sourceLanguage.displayName,
-                        serviceName: document.translationService.displayName
-                    )
-                }
-            } else {
-                if let cachedEntry = LanguagePairSupportStore.shared.entry(
-                    translator: translatorId,
-                    model: modelId,
-                    source: sourceCode,
-                    target: targetCode
-                ) {
-                    if cachedEntry.status == .unsupported {
-                        throw TranslatorError.unsupportedLanguagePair(
-                            sourceName: document.sourceLanguage.displayName,
-                            targetName: document.targetLanguage.displayName,
-                            serviceName: document.translationService.displayName,
-                            reason: cachedEntry.reason
-                        )
-                    }
-                } else {
-                    needsLLMPairVerification = true
-                }
-            }
-
-            let translator = try makeTranslator(
-                for: document,
-                progress: progress,
-                resolvedSourceLanguage: resolvedSourceLanguage
-            )
-
-            if needsLLMPairVerification {
-                do {
-                    try await translator.verifyLanguagePairSupport(
-                        sourceLanguageDisplayName: document.sourceLanguage.displayName,
-                        targetLanguageDisplayName: document.targetLanguage.displayName
-                    )
-                    LanguagePairSupportStore.shared.setStatus(
-                        .supported,
-                        reason: nil,
-                        translator: translatorId,
-                        model: modelId,
-                        source: sourceCode,
-                        target: targetCode
-                    )
-                } catch let error as TranslatorError {
-                    if case .unsupportedLanguagePair(_, _, _, let reason) = error {
-                        LanguagePairSupportStore.shared.setStatus(
-                            .unsupported,
-                            reason: reason,
-                            translator: translatorId,
-                            model: modelId,
-                            source: sourceCode,
-                            target: targetCode
-                        )
-                    }
-                    throw error
-                }
-            }
-
             await MainActor.run {
                 self.originalSentences = originalSentences
             }
-            
-            if glossarySource != document.sourceLanguage.twoLetterCode
-                || glossaryTarget != document.targetLanguage.twoLetterCode {
+
+            if glossarySource != sourceCode {
                 await MainActor.run {
-                    glossary = [:]
-                    glossarySource = document.sourceLanguage.twoLetterCode
-                    glossaryTarget = document.targetLanguage.twoLetterCode
+                    glossariesByTarget = [:]
+                    glossarySource = sourceCode
                 }
             }
-            
+            let primaryTargetCode = primaryHandler.twoLetterCode
+            await MainActor.run {
+                glossaryTarget = primaryTargetCode
+            }
+
             let startTranslationAt = Date()
-            
+
             await MainActor.run {
                 self.progress = progress
-                self.toTranslateCharacterCount = originalSentences.reduce(0, { $0 + $1.text.count })
+                self.toTranslateCharacterCount = originalSentences.reduce(0, { $0 + $1.text.count }) * languageCount
             }
 
-            translator.translationContext = await resolveEffectiveContext(using: translator, sentences: originalSentences)
+            let sentenceCount = Int64(originalSentences.count)
+            let primaryProgress = Progress(
+                totalUnitCount: sentenceCount,
+                parent: progress,
+                pendingUnitCount: sentenceCount
+            )
+            let primaryResult = try await translateSentences(
+                originalSentences,
+                sourceCode: sourceCode,
+                targetHandler: primaryHandler,
+                document: document,
+                apiKey: apiKey,
+                supportedSourceLanguages: supportedSourceLanguages,
+                progress: primaryProgress,
+                translationContext: nil,
+                resolveContextIfNeeded: true
+            )
 
-            let (translatedSentences, translatedCharacters) = try await translator.translate(sentences: originalSentences)
-            
+            var secondarySentences: [Sentence]? = nil
+            var secondaryTranslatedCharacters = 0
+            var secondaryUsage: TranslationUsageSummary? = nil
+
+            if let secondaryHandler {
+                let secondaryProgress = Progress(
+                    totalUnitCount: sentenceCount,
+                    parent: progress,
+                    pendingUnitCount: sentenceCount
+                )
+                let secondaryResult = try await translateSentences(
+                    originalSentences,
+                    sourceCode: sourceCode,
+                    targetHandler: secondaryHandler,
+                    document: document,
+                    apiKey: apiKey,
+                    supportedSourceLanguages: supportedSourceLanguages,
+                    progress: secondaryProgress,
+                    translationContext: primaryResult.resolvedContext,
+                    resolveContextIfNeeded: false
+                )
+                secondarySentences = secondaryResult.sentences
+                secondaryTranslatedCharacters = secondaryResult.translatedCharacters
+                secondaryUsage = secondaryResult.usage
+            }
+
             let endTranslationAt = Date()
-            
             let duration = endTranslationAt.timeIntervalSince(startTranslationAt)
             let formattedDuration = durationFormatter.string(from: duration)
-            
+            let totalTranslatedCharacters = primaryResult.translatedCharacters + secondaryTranslatedCharacters
+            let combinedUsage = combineUsage(primaryResult.usage, secondaryUsage)
+
             await MainActor.run {
-                self.glossary = translator.glossary
                 self.processingTime = formattedDuration ?? String(format: NSLocalizedString("%1.1lf s", comment: ""), duration)
                 self.progress = nil
-                self.translatedCharacterCount = translatedCharacters
-                self.usageSummary = translator.lastTranslationUsage
+                self.translatedCharacterCount = totalTranslatedCharacters
+                self.usageSummary = combinedUsage
             }
-            return .success((translatedSentences, originalSentences))
+
+            let output = TranslationOutput(
+                original: originalSentences,
+                primary: primaryResult.sentences,
+                secondary: secondarySentences,
+                primaryLanguageCode: primaryHandler.twoLetterCode,
+                secondaryLanguageCode: secondaryHandler?.twoLetterCode
+            )
+            return .success(output)
         } catch {
             await MainActor.run {
                 self.progress = nil
             }
             return .failure(error)
+        }
+    }
+
+    private func translateSentences(
+        _ originalSentences: [Sentence],
+        sourceCode: LanguageTwoLetterCode,
+        targetHandler: any TargetLanguageHandler.Type,
+        document: PleasantTranslateDocument,
+        apiKey: String,
+        supportedSourceLanguages: Set<String>?,
+        progress: Progress,
+        translationContext: String?,
+        resolveContextIfNeeded: Bool
+    ) async throws -> (sentences: [Sentence], translatedCharacters: Int, usage: TranslationUsageSummary?, resolvedContext: String?) {
+        let translatorId = document.translationService.identifier
+        let modelId = document.translationService.modelIdentifierForSupportCache
+        let targetCode = targetHandler.twoLetterCode
+
+        var resolvedSourceLanguage: String?
+        var needsLLMPairVerification = false
+
+        if let supported = supportedSourceLanguages {
+            if let matchedCode = document.translationService.resolveSourceLanguageCode(
+                sourceCode,
+                supportedLanguages: supported
+            ) {
+                LanguagePairSupportStore.shared.setStatus(
+                    .supported,
+                    reason: nil,
+                    translator: translatorId,
+                    model: modelId,
+                    source: sourceCode,
+                    target: targetCode
+                )
+                if document.sourceLanguage.isFallback {
+                    resolvedSourceLanguage = matchedCode
+                }
+            } else {
+                LanguagePairSupportStore.shared.setStatus(
+                    .unsupported,
+                    reason: nil,
+                    translator: translatorId,
+                    model: modelId,
+                    source: sourceCode,
+                    target: targetCode
+                )
+                throw TranslatorError.unsupportedSourceLanguage(
+                    languageName: document.sourceLanguage.displayName,
+                    serviceName: document.translationService.displayName
+                )
+            }
+        } else {
+            if let cachedEntry = LanguagePairSupportStore.shared.entry(
+                translator: translatorId,
+                model: modelId,
+                source: sourceCode,
+                target: targetCode
+            ) {
+                if cachedEntry.status == .unsupported {
+                    throw TranslatorError.unsupportedLanguagePair(
+                        sourceName: document.sourceLanguage.displayName,
+                        targetName: targetHandler.displayName,
+                        serviceName: document.translationService.displayName,
+                        reason: cachedEntry.reason
+                    )
+                }
+            } else {
+                needsLLMPairVerification = true
+            }
+        }
+
+        let targetGlossary = await MainActor.run {
+            self.glossariesByTarget[targetCode] ?? [:]
+        }
+
+        let translator = try makeTranslator(
+            for: document,
+            targetCode: targetCode,
+            glossary: targetGlossary,
+            progress: progress,
+            resolvedSourceLanguage: resolvedSourceLanguage
+        )
+
+        if needsLLMPairVerification {
+            do {
+                try await translator.verifyLanguagePairSupport(
+                    sourceLanguageDisplayName: document.sourceLanguage.displayName,
+                    targetLanguageDisplayName: targetHandler.displayName
+                )
+                LanguagePairSupportStore.shared.setStatus(
+                    .supported,
+                    reason: nil,
+                    translator: translatorId,
+                    model: modelId,
+                    source: sourceCode,
+                    target: targetCode
+                )
+            } catch let error as TranslatorError {
+                if case .unsupportedLanguagePair(_, _, _, let reason) = error {
+                    LanguagePairSupportStore.shared.setStatus(
+                        .unsupported,
+                        reason: reason,
+                        translator: translatorId,
+                        model: modelId,
+                        source: sourceCode,
+                        target: targetCode
+                    )
+                }
+                throw error
+            }
+        }
+
+        let effectiveContext: String?
+        if resolveContextIfNeeded {
+            effectiveContext = await resolveEffectiveContext(using: translator, sentences: originalSentences)
+        } else {
+            effectiveContext = translationContext
+        }
+        translator.translationContext = effectiveContext
+
+        let (translatedSentences, translatedCharacters) = try await translator.translate(sentences: originalSentences)
+
+        await MainActor.run {
+            self.glossariesByTarget[targetCode] = translator.glossary
+        }
+
+        return (translatedSentences, translatedCharacters, translator.lastTranslationUsage, effectiveContext)
+    }
+
+    private func combineUsage(_ lhs: TranslationUsageSummary?, _ rhs: TranslationUsageSummary?) -> TranslationUsageSummary? {
+        switch (lhs, rhs) {
+        case (nil, nil):
+            return nil
+        case (let single?, nil), (nil, let single?):
+            return single
+        case (let first?, let second?):
+            let combinedCost: Double?
+            switch (first.estimatedCostUSD, second.estimatedCostUSD) {
+            case (let c1?, let c2?): combinedCost = c1 + c2
+            case (let c1?, nil): combinedCost = c1
+            case (nil, let c2?): combinedCost = c2
+            case (nil, nil): combinedCost = nil
+            }
+            return TranslationUsageSummary(
+                promptTokens: first.promptTokens + second.promptTokens,
+                completionTokens: first.completionTokens + second.completionTokens,
+                estimatedCostUSD: combinedCost,
+                modelName: first.modelName ?? second.modelName
+            )
         }
     }
     
@@ -452,16 +612,20 @@ class TranslationProcessor: Processor {
 
     private func makeTranslator(
         for document: PleasantTranslateDocument,
+        targetCode: LanguageTwoLetterCode? = nil,
+        glossary: [String: String]? = nil,
         progress: Progress,
         resolvedSourceLanguage: String? = nil
     ) throws -> any Translator {
         let apiKey = try resolveApiKey(for: document)
+        let resolvedTargetCode = targetCode ?? document.targetLanguage.twoLetterCode
+        let resolvedGlossary = glossary ?? (glossariesByTarget[resolvedTargetCode] ?? [:])
 
         return try document.translationService.init(
             apiKey: apiKey,
             sourceLanguage: resolvedSourceLanguage ?? document.sourceLanguage.twoLetterCode,
-            targetLanguage: document.targetLanguage.twoLetterCode,
-            glossary: glossary,
+            targetLanguage: resolvedTargetCode,
+            glossary: resolvedGlossary,
             progress: progress
         )
     }
@@ -472,12 +636,24 @@ class TranslationProcessor: Processor {
               let sentences = input as? [Sentence] else {
             return nil
         }
-        return document.translationService.estimateUsage(
+        let primaryCode = document.targetLanguage.twoLetterCode
+        let primaryEstimate = document.translationService.estimateUsage(
             for: sentences,
-            glossary: glossary,
+            glossary: glossariesByTarget[primaryCode] ?? [:],
             sourceLanguage: document.sourceLanguage.twoLetterCode,
-            targetLanguage: document.targetLanguage.twoLetterCode
+            targetLanguage: primaryCode
         )
+        if case .target(let secondHandler) = document.secondaryTargetLanguage {
+            let secondaryCode = secondHandler.twoLetterCode
+            let secondaryEstimate = document.translationService.estimateUsage(
+                for: sentences,
+                glossary: glossariesByTarget[secondaryCode] ?? [:],
+                sourceLanguage: document.sourceLanguage.twoLetterCode,
+                targetLanguage: secondaryCode
+            )
+            return combineUsage(primaryEstimate, secondaryEstimate)
+        }
+        return primaryEstimate
     }
 
     // MARK: - Publishers
@@ -488,12 +664,30 @@ class TranslationProcessor: Processor {
     @Published var translatedCharacterCount: Int = 0
     @Published var processingTime: String? = nil
     @Published var usageSummary: TranslationUsageSummary? = nil
-    @Published var glossary: [String: String] = [:]
+    @Published var glossariesByTarget: [LanguageTwoLetterCode: [String: String]] = [:]
+    @Published var selectedDisplayLanguage: LanguageTwoLetterCode? = nil
     @Published var contextMode: TranslationContextMode = .off
     @Published var customContext: String = ""
     @Published var detectedContext: String = ""
     @Published var isDetectingContext: Bool = false
     @Published var contextDetectionError: String? = nil
+
+    var glossary: [String: String] {
+        get {
+            let targetCode = document?.targetLanguage.twoLetterCode ?? glossaryTarget
+            guard !targetCode.isEmpty else { return [:] }
+            return glossariesByTarget[targetCode] ?? [:]
+        }
+        set {
+            let targetCode = document?.targetLanguage.twoLetterCode ?? glossaryTarget
+            guard !targetCode.isEmpty else { return }
+            if newValue.isEmpty {
+                glossariesByTarget.removeValue(forKey: targetCode)
+            } else {
+                glossariesByTarget[targetCode] = newValue
+            }
+        }
+    }
 
     // MARK: - iVars
     private var glossarySource: String = ""
@@ -516,8 +710,62 @@ class TranslationProcessor: Processor {
         case glossarySource
         case glossaryTarget
         case glossary
+        case glossariesByTarget
         case contextMode
         case customContext
         case detectedContext
+    }
+}
+
+private struct TranslationResultsContentView: View {
+    @ObservedObject var processor: TranslationProcessor
+    let output: TranslationOutput
+
+    private var activeLanguageCode: LanguageTwoLetterCode {
+        if let selected = processor.selectedDisplayLanguage,
+           selected == output.primaryLanguageCode || selected == output.secondaryLanguageCode {
+            return selected
+        }
+        return output.primaryLanguageCode
+    }
+
+    private var displayedTranslations: [Sentence] {
+        if let secondary = output.secondary,
+           let secondaryCode = output.secondaryLanguageCode,
+           activeLanguageCode == secondaryCode {
+            return secondary
+        }
+        return output.primary
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if output.secondary != nil, let secondaryCode = output.secondaryLanguageCode {
+                Picker("Target Language", selection: Binding(
+                    get: { activeLanguageCode },
+                    set: { processor.selectedDisplayLanguage = $0 }
+                )) {
+                    Text(processor.languageDisplayName(for: output.primaryLanguageCode))
+                        .tag(output.primaryLanguageCode)
+                    Text(processor.languageDisplayName(for: secondaryCode))
+                        .tag(secondaryCode)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal)
+                .padding(.top, 8)
+            }
+
+            ScrollView {
+                LazyVStack {
+                    ForEach(Array(zip(displayedTranslations, output.original)), id: \.0.id) { translation in
+                        VStack {
+                            TranslationView(original: translation.1, translation: translation.0)
+                            Divider()
+                        }
+                    }
+                }
+            }
+        }
     }
 }

@@ -26,11 +26,11 @@ import Foundation
 import SwiftUI
 import Combine
 
-class MergeProcessor: Processor, OptionalProcessor {
+class MergeProcessor: Processor {
     // MARK: - Initialization
     required init(inputProvider: Processor?, document: PleasantTranslateDocument) {
         super.init(inputProvider: inputProvider, document: document)
-        isEnabled = false
+        bindDocumentSettings(document: document)
     }
     
     required init(from decoder: Decoder) throws {
@@ -38,7 +38,7 @@ class MergeProcessor: Processor, OptionalProcessor {
         
         let container = try decoder.container(keyedBy: CodingKeys.self)
         
-        isEnabled = try container.decode(.isEnabled)
+        legacyDecodedIsEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false
     }
     
     override func encode(to encoder: Encoder) throws {
@@ -46,6 +46,11 @@ class MergeProcessor: Processor, OptionalProcessor {
         
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(isEnabled, forKey: .isEnabled)
+    }
+
+    override func initalSetup(inputProvider: Processor?, document: PleasantTranslateDocument) {
+        super.initalSetup(inputProvider: inputProvider, document: document)
+        bindDocumentSettings(document: document)
     }
 
     // MARK: - UI
@@ -77,31 +82,82 @@ class MergeProcessor: Processor, OptionalProcessor {
 
     // MARK: - Processor
     override func process(input: Any?) async -> Result<Any, Error> {
-        guard let translatedSubtitles = input as? [Subtitle] else {
-            return .failure(ProcessorError.wrongInputFormat)
-        }
-        
-        guard isEnabled else {
-            return .success(translatedSubtitles)
-        }
-                
-        guard let versionedProcessingResults = inputProvider?.processedOutput(from: PurgeCCProcessor.id),
-              case .success(let result) = versionedProcessingResults.processingResult,
-              let originalSubtitles = result as? [Subtitle] else {
+        let mode = document?.secondaryTargetLanguage ?? .none
+        let primary: [Subtitle]
+        let secondary: [Subtitle]?
+        if let output = input as? SplitTranslationsOutput {
+            primary = output.primary
+            secondary = output.secondary
+        } else if let subtitles = input as? [Subtitle], mode == .none {
+            primary = subtitles
+            secondary = nil
+        } else {
             return .failure(ProcessorError.wrongInputFormat)
         }
 
-        let originalsById = Dictionary(originalSubtitles.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let processedSubtitles = translatedSubtitles.map { translated in
-            if let original = originalsById[translated.id] {
-                return translated.copyByReplacing(lines: translated.lines + original.lines)
+        switch mode {
+        case .none:
+            return .success(primary)
+
+        case .source:
+            guard let versionedProcessingResults = inputProvider?.processedOutput(from: PurgeCCProcessor.id),
+                  case .success(let result) = versionedProcessingResults.processingResult,
+                  let originalSubtitles = result as? [Subtitle] else {
+                return .failure(ProcessorError.wrongInputFormat)
             }
-            return translated
-        }
-        
-        await setProcessedSubtitlesCount(processedSubtitles.count)
 
-        return .success(processedSubtitles)
+            let processedSubtitles = merge(primary, with: originalSubtitles)
+            await setProcessedSubtitlesCount(processedSubtitles.count)
+            return .success(processedSubtitles)
+
+        case .target:
+            guard let secondary else {
+                return .failure(ProcessorError.wrongInputFormat)
+            }
+
+            let processedSubtitles = merge(primary, with: secondary)
+            await setProcessedSubtitlesCount(processedSubtitles.count)
+            return .success(processedSubtitles)
+        }
+    }
+
+    private func merge(_ primary: [Subtitle], with secondary: [Subtitle]) -> [Subtitle] {
+        let secondaryById = Dictionary(secondary.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return primary.map { subtitle in
+            if let matched = secondaryById[subtitle.id] {
+                return subtitle.copyByReplacing(lines: subtitle.lines + matched.lines)
+            }
+            return subtitle
+        }
+    }
+
+    private func bindDocumentSettings(document: PleasantTranslateDocument) {
+        bindings.removeAll()
+
+        document.$secondaryTargetLanguage
+            .map { $0 != .none }
+            .assign(to: &$isEnabled)
+
+        document.$secondaryTargetLanguage
+            .dropFirst()
+            .sink { [weak self] _ in
+                guard let self else { return }
+                Task { await self.resetProcessor() }
+            }
+            .store(in: &bindings)
+
+        Publishers.CombineLatest(document.$targetLanguage, document.$secondaryTargetLanguage)
+            .map { primary, secondary -> String? in
+                switch secondary {
+                case .none:
+                    return nil
+                case .source:
+                    return "\(primary.displayName) + \(NSLocalizedString("Source", comment: ""))"
+                case .target(let handler):
+                    return "\(primary.displayName) + \(handler.displayName)"
+                }
+            }
+            .assign(to: &$activeModeDescription)
     }
 
     @MainActor
@@ -111,6 +167,11 @@ class MergeProcessor: Processor, OptionalProcessor {
     
     // MARK: - Publishers
     @Published var processedSubtitlesCount: Int = 0
+    @Published private(set) var activeModeDescription: String?
+
+    // MARK: - iVars
+    private(set) var legacyDecodedIsEnabled: Bool = false
+    private var bindings = Set<AnyCancellable>()
     
     // MARK: - Constants
     private enum CodingKeys: CodingKey {

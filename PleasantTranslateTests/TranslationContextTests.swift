@@ -196,12 +196,12 @@ final class TranslationContextTests: XCTestCase {
 
         switch result {
         case .success(let output):
-            guard let (translated, originals) = output as? ([Sentence], [Sentence]) else {
-                XCTFail("Unexpected output tuple type")
+            guard let translationOutput = output as? TranslationOutput else {
+                XCTFail("Unexpected output type")
                 return
             }
-            XCTAssertEqual(originals.count, 1)
-            XCTAssertEqual(translated.first?.text, "Translated: Hello world.")
+            XCTAssertEqual(translationOutput.original.count, 1)
+            XCTAssertEqual(translationOutput.primary.first?.text, "Translated: Hello world.")
         case .failure(let error):
             XCTFail("Expected translation to succeed despite auto-detection failure, got error: \(error)")
         }

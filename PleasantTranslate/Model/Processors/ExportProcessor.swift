@@ -165,7 +165,16 @@ class ExportProcessor: Processor {
         if url.pathExtension == document.sourceLanguage.twoLetterCode {
             url.deletePathExtension()
         }
-        return url.appendingPathExtension(document.targetLanguage.twoLetterCode)
+        let targetExtension: String
+        switch document.secondaryTargetLanguage {
+        case .none:
+            targetExtension = document.targetLanguage.twoLetterCode
+        case .source:
+            targetExtension = "\(document.targetLanguage.twoLetterCode)+\(document.sourceLanguage.twoLetterCode)"
+        case .target(let second):
+            targetExtension = "\(document.targetLanguage.twoLetterCode)+\(second.twoLetterCode)"
+        }
+        return url.appendingPathExtension(targetExtension)
             .appendingPathExtension("srt")
     }
     

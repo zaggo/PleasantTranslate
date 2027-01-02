@@ -48,4 +48,30 @@ final class ExportProcessorTests: XCTestCase {
         let exportProcessor = try XCTUnwrap(document.processors.first(where: { $0 is ExportProcessor }) as? ExportProcessor)
         XCTAssertEqual(exportProcessor.proposedTargetUrl, URL(fileURLWithPath: "/tmp/movie.ja.srt"))
     }
+
+    @MainActor
+    func testProposedTargetUrlIncludesSourceWhenSecondaryIsSource() throws {
+        let document = PleasantTranslateDocument()
+        document.sourceLanguage = EnglishSourceLanguageHandler()
+        document.targetLanguage = JapaneseTargetLanguageHandler.self
+        document.secondaryTargetLanguage = .source
+        let importProcessor = try XCTUnwrap(document.processors.first(where: { $0 is ImportProcessor }) as? ImportProcessor)
+        importProcessor.sourceFileUrl = URL(fileURLWithPath: "/tmp/movie.en.srt")
+
+        let exportProcessor = try XCTUnwrap(document.processors.first(where: { $0 is ExportProcessor }) as? ExportProcessor)
+        XCTAssertEqual(exportProcessor.proposedTargetUrl, URL(fileURLWithPath: "/tmp/movie.ja+en.srt"))
+    }
+
+    @MainActor
+    func testProposedTargetUrlIncludesSecondaryTargetCode() throws {
+        let document = PleasantTranslateDocument()
+        document.sourceLanguage = EnglishSourceLanguageHandler()
+        document.targetLanguage = JapaneseTargetLanguageHandler.self
+        document.secondaryTargetLanguage = .target(GermanTargetLanguageHandler.self)
+        let importProcessor = try XCTUnwrap(document.processors.first(where: { $0 is ImportProcessor }) as? ImportProcessor)
+        importProcessor.sourceFileUrl = URL(fileURLWithPath: "/tmp/movie.mkv")
+
+        let exportProcessor = try XCTUnwrap(document.processors.first(where: { $0 is ExportProcessor }) as? ExportProcessor)
+        XCTAssertEqual(exportProcessor.proposedTargetUrl, URL(fileURLWithPath: "/tmp/movie.ja+de.srt"))
+    }
 }

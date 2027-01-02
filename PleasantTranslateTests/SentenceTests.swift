@@ -237,11 +237,18 @@ final class SentenceTests: XCTestCase {
 
         let source = SentenceSource(subtitleIndex: 0, lineIndex: 0, range: innerRange, outerTags: ["i"])
         let sentence = Sentence(text: "Hallo Welt", extras: [], sources: [source])
-        let translations: ([Sentence], [Sentence]) = ([sentence], [sentence])
+        let translations = TranslationOutput(
+            original: [sentence],
+            primary: [sentence],
+            secondary: nil,
+            primaryLanguageCode: GermanTargetLanguageHandler.twoLetterCode,
+            secondaryLanguageCode: nil
+        )
 
         await preWasher.processAndCacheResultsForUnitTest(input: subtitles)
 
-        let processed: [Subtitle] = try await processor.process(input: translations).extractSuccessResult()
+        let output: SplitTranslationsOutput = try await processor.process(input: translations).extractSuccessResult()
+        let processed = output.primary
 
         XCTAssertEqual(processed.count, 1)
         XCTAssertEqual(processed[safe: 0]?.lines, ["<i>Hallo Welt</i>"])

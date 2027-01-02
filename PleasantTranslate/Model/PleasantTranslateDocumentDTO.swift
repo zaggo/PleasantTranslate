@@ -29,6 +29,7 @@ struct PleasantTranslateDocumentDTO: Codable {
     let sourceLanguage: String
     let targetLanguage: String
     let translationService: String
+    let secondaryTargetLanguage: String?
 }
 
 extension PleasantTranslateDocumentDTO {
@@ -42,5 +43,6 @@ extension PleasantTranslateDocumentDTO {
         sourceLanguage = document.sourceLanguage.twoLetterCode
         targetLanguage = document.targetLanguage.twoLetterCode
         translationService = document.translationService.identifier
+        secondaryTargetLanguage = document.secondaryTargetLanguage.serializedValue
     }
 }

@@ -28,17 +28,23 @@ struct SourceLanguageMenu: View {
     var body: some View {
         Menu {
             ForEach(document.explicitSourceLanguages) { option in
-                Button(option.displayName + supportBadge(for: option.id), action: {
-                    document.sourceLanguage = option.payload
-                })
+                Toggle(isOn: Binding(
+                    get: { document.sourceLanguage.twoLetterCode == option.id },
+                    set: { _ in document.sourceLanguage = option.payload }
+                )) {
+                    Text(option.displayName + supportBadge(for: option.id))
+                }
             }
             if document.translationService.supportsFallbackSourceLanguages {
                 Divider()
                 ForEach(document.fallbackSourceLanguages) { option in
                     let baseLabel = String(localized: "\(option.displayName) (Generic)")
-                    Button(baseLabel + supportBadge(for: option.id), action: {
-                        document.sourceLanguage = option.payload
-                    })
+                    Toggle(isOn: Binding(
+                        get: { document.sourceLanguage.twoLetterCode == option.id },
+                        set: { _ in document.sourceLanguage = option.payload }
+                    )) {
+                        Text(baseLabel + supportBadge(for: option.id))
+                    }
                 }
             }
         } label: {
@@ -55,9 +61,9 @@ struct SourceLanguageMenu: View {
             target: document.targetLanguage.twoLetterCode
         ) {
         case .supported:
-            return " ✓"
+            return " (✓)"
         case .unsupported:
-            return " ✕"
+            return " (✕)"
         case nil:
             return ""
         }

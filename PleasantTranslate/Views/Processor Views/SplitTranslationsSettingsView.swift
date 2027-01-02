@@ -26,14 +26,29 @@ import SwiftUI
 
 struct SplitTranslationsSettingsView: View {
     @State private var showIssueSheet = false
+    @ObservedObject var processor: SplitTranslationsProcessor
+
+    private var splitOutput: SplitTranslationsOutput? {
+        guard let result = processor.cachedResult?.processingResult,
+              case .success(let output as SplitTranslationsOutput) = result else {
+            return nil
+        }
+        return output
+    }
+
     var body: some View {
         VStack(spacing: 10) {
             Text("Number of Subtitles: \(processor.numberOfSubtitles)")
-            Text("Issues: \(processor.issues.count)")
+            if let output = splitOutput,
+               output.secondary != nil,
+               let secondaryCode = output.secondaryLanguageCode {
+                Text("Issues (\(processor.languageDisplayName(for: output.primaryLanguageCode))): \(processor.issues.count)")
+                Text("Issues (\(processor.languageDisplayName(for: secondaryCode))): \(processor.secondaryIssues.count)")
+            } else {
+                Text("Issues: \(processor.issues.count)")
+            }
         }
     }
-    
-    @ObservedObject var processor: SplitTranslationsProcessor
 }
 
 #if DEBUG
