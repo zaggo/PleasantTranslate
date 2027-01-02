@@ -103,13 +103,13 @@ struct ImportSettingsView: View {
             }
         }
         .onDrop(of: [.fileURL], isTargeted: $dragOver, perform: { providers in
-            providers.first?.loadDataRepresentation(forTypeIdentifier: "public.file-url") { data, error in
-                guard let data = data,
-                      let url = URL(dataRepresentation: data, relativeTo: nil),
-                      ["srt", "mkv"].contains(url.pathExtension.lowercased()) else { return }
-                DispatchQueue.main.async {
-                    Task.detached {
-                        await self.processor.resetSourceFileUrl(url)
+            ImportProcessor.loadSupportedSourceFileUrl(from: providers) { url in
+                guard let url else { return }
+                Task { @MainActor in
+                    if let document = self.processor.document {
+                        await document.importSourceFile(at: url)
+                    } else {
+                        self.processor.resetSourceFileUrl(url)
                         await self.processor.process()
                     }
                 }

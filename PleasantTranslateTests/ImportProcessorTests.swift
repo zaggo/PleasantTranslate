@@ -153,6 +153,22 @@ final class ImportProcessorTests: XCTestCase {
         XCTAssertEqual(sourceUrl, tempUrl)
     }
 
+    @MainActor
+    func testDocumentDropTargetTracksActiveSessionAcrossExit() {
+        let state = DocumentDropState()
+        let token = state.beginDragSession()
+        state.endDragSession()
+        state.markSupportedIfCurrent(token: token)
+        XCTAssertFalse(state.isTargetedSupportedFile)
+
+        let activeToken = state.beginDragSession()
+        state.markSupportedIfCurrent(token: activeToken)
+        XCTAssertTrue(state.isTargetedSupportedFile)
+
+        state.endDragSession()
+        XCTAssertFalse(state.isTargetedSupportedFile)
+    }
+
     func testDecodeLegacyImportProcessorDefaultsToPurge() throws {
         let json = """
         {
