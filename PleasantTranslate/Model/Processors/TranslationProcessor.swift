@@ -141,6 +141,19 @@ class TranslationProcessor: Processor {
         self.usageSummary = nil
     }
 
+    /// Resets cached auto-detected context when importing a new source file.
+    @MainActor
+    func resetAutoDetectedContextIfNeeded() {
+        guard let document,
+              document.translationService.supportsTranslationContext,
+              document.translationService.supportsAutoContextDetection,
+              contextMode == .auto else {
+            return
+        }
+        detectedContext = ""
+        contextDetectionError = nil
+    }
+
     /// Removes cached glossary translations for a specific target language and resets cached results.
     @MainActor
     func clearGlossary(for targetCode: LanguageTwoLetterCode) {

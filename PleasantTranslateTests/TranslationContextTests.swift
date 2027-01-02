@@ -363,4 +363,92 @@ final class TranslationContextTests: XCTestCase {
         document.translationService = DeeplTranslator.self
         XCTAssertTrue(processor.glossary.isEmpty)
     }
+
+    @MainActor
+    func testImportingNewSourceFileResetsAutoDetectedContextAndRedetects() async throws {
+        let document = PleasantTranslateDocument()
+        let originalService = document.translationService
+        let originalSource = document.sourceLanguage
+        let originalTarget = document.targetLanguage
+        defer {
+            document.translationService = originalService
+            document.sourceLanguage = originalSource
+            document.targetLanguage = originalTarget
+            MockFailingAutoDetectTranslator.detectCallCount = 0
+            MockFailingAutoDetectTranslator.simulatedResult = nil
+        }
+
+        document.translationService = MockFailingAutoDetectTranslator.self
+        MockFailingAutoDetectTranslator.detectCallCount = 0
+        MockFailingAutoDetectTranslator.simulatedResult = "Updated show context"
+
+        let importProcessor = try XCTUnwrap(document.processors.first(where: { $0 is ImportProcessor }) as? ImportProcessor)
+        let translationProcessor = try XCTUnwrap(document.processors.first(where: { $0 is TranslationProcessor }) as? TranslationProcessor)
+
+        translationProcessor.contextMode = .auto
+        translationProcessor.detectedContext = "Old movie context"
+        translationProcessor.contextDetectionError = "Previous error"
+
+        let tempUrl = FileManager.default.temporaryDirectory.appendingPathComponent("new-show-\(UUID().uuidString).srt")
+        try "1\n00:00:01,000 --> 00:00:02,000\nHello world.\n".write(to: tempUrl, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: tempUrl) }
+
+        await document.importSourceFile(at: tempUrl)
+
+        XCTAssertEqual(translationProcessor.detectedContext, "")
+        XCTAssertNil(translationProcessor.contextDetectionError)
+
+        let translator = try MockFailingAutoDetectTranslator(
+            apiKey: "",
+            sourceLanguage: "en",
+            targetLanguage: "de",
+            glossary: [:],
+            progress: Progress()
+        )
+        let resolved = await translationProcessor.resolveEffectiveContext(
+            using: translator,
+            sentences: [Sentence(text: "Hello world.", extras: [], sources: [])]
+        )
+
+        XCTAssertEqual(resolved, "Updated show context")
+        XCTAssertEqual(translationProcessor.detectedContext, "Updated show context")
+        XCTAssertEqual(MockFailingAutoDetectTranslator.detectCallCount, 1)
+        XCTAssertNotNil(importProcessor.sourceFileUrl)
+    }
+
+    @MainActor
+    func testImportingNewSourceFileDoesNotResetContextWhenNotInAutoModeOrUnsupported() throws {
+        let document = PleasantTranslateDocument()
+        let originalService = document.translationService
+        let originalSource = document.sourceLanguage
+        let originalTarget = document.targetLanguage
+        defer {
+            document.translationService = originalService
+            document.sourceLanguage = originalSource
+            document.targetLanguage = originalTarget
+        }
+
+        let importProcessor = try XCTUnwrap(document.processors.first(where: { $0 is ImportProcessor }) as? ImportProcessor)
+        let translationProcessor = try XCTUnwrap(document.processors.first(where: { $0 is TranslationProcessor }) as? TranslationProcessor)
+
+        document.translationService = MockFailingAutoDetectTranslator.self
+        translationProcessor.contextMode = .custom
+        translationProcessor.customContext = "Keep custom context"
+        translationProcessor.detectedContext = "Keep stale detected"
+
+        let firstUrl = FileManager.default.temporaryDirectory.appendingPathComponent("first-\(UUID().uuidString).srt")
+        importProcessor.resetSourceFileUrl(firstUrl)
+
+        XCTAssertEqual(translationProcessor.customContext, "Keep custom context")
+        XCTAssertEqual(translationProcessor.detectedContext, "Keep stale detected")
+
+        document.translationService = GoogleTranslator.self
+        translationProcessor.contextMode = .auto
+        translationProcessor.detectedContext = "Keep when unsupported"
+
+        let secondUrl = FileManager.default.temporaryDirectory.appendingPathComponent("second-\(UUID().uuidString).srt")
+        importProcessor.resetSourceFileUrl(secondUrl)
+
+        XCTAssertEqual(translationProcessor.detectedContext, "Keep when unsupported")
+    }
 }

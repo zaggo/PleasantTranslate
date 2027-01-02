@@ -169,6 +169,10 @@ class ImportProcessor: Processor {
             selectedMkvTrackNumber = nil
             resetProcessor()
         }
+
+        if let translationProcessor = document?.processors.first(where: { $0 is TranslationProcessor }) as? TranslationProcessor {
+            translationProcessor.resetAutoDetectedContextIfNeeded()
+        }
     }
 
     @MainActor
