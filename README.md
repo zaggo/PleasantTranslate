@@ -47,7 +47,7 @@ It gets even worse in subtitles #14 & #15. The sentence runs not only over multi
 Finally, subtitle #16 shows another tricky case: it contains multiple sentences spoken by different people, all packed into a single subtitle—and even onto the same line.
 
 ## The solution
-PleasantTranslate tries to solve these problems by importing an SRT file, parsing its contents (to split the language from the time codes and other metadata), joining the sentences before translation and splitting the translated sentences back up after. Finally, it adds the time codes and metadata back in before writing the completed translation back into an SRT file.
+PleasantTranslate tries to solve these problems by importing an SRT or MKV file, parsing its contents (to split the language from the time codes and other metadata), joining the sentences before translation and splitting the translated sentences back up after. Finally, it adds the time codes and metadata back in before writing the completed translation back into an SRT file.
 
 ## What's New in v2.0
 
@@ -68,6 +68,12 @@ PleasantTranslate v2.0 is a major release that expands language coverage, adds m
   - Remove multi-line closed captions in `Purge CC` and persist PurgeCC patterns across saved `.srtproj` files.
   - Rebalance split translation lines and preserve per-subtitle line offsets in `Split Translations`.
   - Fixed pipeline concurrency races, progress double-counting, request timeouts for large LLM batches, memory leaks, and removed API key logging.
+## What's New in v2.1
+
+- **Direct MKV Subtitle Import**: Import `.mkv` (Matroska) video files directly without extracting subtitles beforehand. An inline **Track** menu lets you choose from embedded text subtitle tracks (`SRT`, `ASS`, `SSA`, `WebVTT`, including `zlib`-compressed tracks), automatically detects the source language from track metadata, and shows an extraction progress bar. (Image-based tracks like `PGS` and `VobSub` are listed as unsupported.)
+- **Dual-Language / Multi-Language Subtitles**: Click the **`+`** button next to the target language in Project Settings to add a secondary language—either the **Source Language** (translated + original) or **a second Target Language** (translating into two languages in a single run, with per-target glossaries). `Merge` enables automatically and `Export` proposes dual-language filenames (e.g., `movie.ja+en.srt`).
+- **Window-Wide Drag & Drop & Import Improvements**: Drop `.srt` or `.mkv` files anywhere onto the document window, fall back automatically to ISO-8859-1 encoding for legacy `.srt` files, reset auto-detected translation context when importing a new source file, and re-process directly when import settings change.
+- **Security & Reliability Improvements**: Migrated API key storage to the macOS Data Protection keychain, improved `Apple (on Device)` translation batching, and added native selection checkmarks to language menus.
 
 ## Step by step
 After launching PleasantTranslate (and/or creating a new document), you'll see a window:
@@ -96,18 +102,22 @@ Currently supported translation services are:
 **Target Languages:**
 You can choose between 17 target languages: `Chinese`, `Czech`, `Danish`, `Dutch`, `English`, `Finnish`, `French`, `German`, `Hungarian`, `Italian`, `Japanese`, `Norwegian`, `Polish`, `Portuguese`, `Slovak`, `Spanish`, and `Swedish`. (If you are a developer, it's straightforward to add more target languages as long as the translation service and Apple's NaturalLanguage SDK support them.)
 
+You can also click the **`+`** button next to the target language menu to add a **Secondary Language**—either the `Source Language` or a second `Target Language`—to produce dual-language subtitles in the `Merge` step.
+
 ### Import
 Click on the `Import` step to open its details:
 
 ![Import step](readmeAssets/p3.png)
 
-You can either click on the `Import` button or drag and drop an SRT file onto the `Import` step.
+You can either click on the `Import` button or drag and drop an SRT or MKV file onto the `Import` step (or anywhere onto the document window).
 
-After importing an SRT file, its contents are shown on the right side of the window.
+After importing a file, its subtitle contents are shown on the right side of the window.
 
 ![SRT file imported](readmeAssets/p4.png)
 
-Most SRT files follow the convention of including a 2-letter language code in their file names, e.g., `test.en.srt` (`en` for `English`). If PleasantTranslate recognizes a supported source language in the file name, it automatically adjusts the `Source Language` setting of the document (see above).
+When importing an `.mkv` file, PleasantTranslate scans the container for embedded subtitle tracks and displays a **Track** chooser in the `Import` settings. Text-based tracks (`SRT`, `ASS`, `SSA`, `WebVTT`, including `zlib`-compressed tracks) can be selected and extracted with a live progress bar, while image-based tracks (`PGS`, `VobSub`) are disabled. The document's `Source Language` is automatically detected from the selected MKV track's metadata when available.
+
+For `.srt` files, most follow the convention of including a 2-letter language code in their file names, e.g., `test.en.srt` (`en` for `English`). If PleasantTranslate recognizes a supported source language in the file name, it automatically adjusts the `Source Language` setting of the document (see above). Non-UTF-8 `.srt` files automatically fall back to ISO-8859-1 encoding.
 
 When reading the SRT file, PleasantTranslate can automatically normalize `cr` `nl` line breaks and handle HTML tags in the subtitles using the **HTML Tags** menu:
 - **Purge** *(default)*: Strips all HTML tags so they don't interfere with translation.
@@ -192,10 +202,7 @@ After translation, the translated sentences need to be split again in order to b
 If a sentence was spread over multiple lines and/or subtitles, PleasantTranslate now tries to cut the translated text back into lines. It tries to cut the length of each line in the same (length) ratio as the original text, using Apple's NaturalLanguage SDK to ensure that cuts are only made at word boundaries. Additional logic tries to prefer special words or punctuation for split positions, if possible.
 
 ### Merge
-In some cases, you might want to keep the original subtitles around *together* with the translation. In this case, enable the `Merge` step (which is disabled by default).
-This will create multilingual subtitles:
-
-![Merge](readmeAssets/p14.png)
+In some cases, you might want to keep the original subtitles around *together* with the translation, or combine two different target languages in a single subtitle file. Select a secondary language using the **`+`** button in Project Settings (`Source Language` or a second `Target Language`) to automatically enable the `Merge` step and create multilingual subtitles.
 
 ### Timeshift
 This is another optional step that allows you to do some basic time shifting of the subtitles. Just enter the amount (in seconds) and enable this step. For more sophisticated re-timing of subtitles, please use other dedicated tools before translating the SRT. There are many great free tools available; I personally like to use [https://github.com/denizsafak/AutoSubSync](https://github.com/denizsafak/AutoSubSync) for this.
@@ -203,7 +210,7 @@ This is another optional step that allows you to do some basic time shifting of 
 ![Timeshift](readmeAssets/p16.png)
 
 ### Export
-Finally, use the `Export` step to write the translated subtitles back to disk. Click `Process` to transform the subtitles back to their text representation, then click `Export` to choose a destination for the new SRT file.
+Finally, use the `Export` step to write the translated subtitles back to disk. Click `Process` to transform the subtitles back to their text representation, then click `Export` to choose a destination for the new SRT file (even when the input was an `.mkv` file, `Export` automatically proposes an `.srt` filename, and includes both language codes such as `movie.ja+en.srt` for dual-language exports).
 
 ![Export](readmeAssets/p15.png)
 
