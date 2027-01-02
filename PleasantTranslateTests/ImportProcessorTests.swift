@@ -109,6 +109,50 @@ final class ImportProcessorTests: XCTestCase {
         )
     }
 
+    func testIsSupportedSourceFileRecognizesSrtAndMkvCaseInsensitively() {
+        XCTAssertTrue(ImportProcessor.isSupportedSourceFile(URL(fileURLWithPath: "/tmp/movie.SRT")))
+        XCTAssertTrue(ImportProcessor.isSupportedSourceFile(URL(fileURLWithPath: "/tmp/movie.mkv")))
+        XCTAssertFalse(ImportProcessor.isSupportedSourceFile(URL(fileURLWithPath: "/tmp/notes.txt")))
+        XCTAssertFalse(ImportProcessor.isSupportedSourceFile(URL(fileURLWithPath: "/tmp/video.mp4")))
+    }
+
+    func testLoadSupportedSourceFileUrlRejectsUnsupportedExtension() {
+        let expectation = expectation(description: "Completion called")
+        let provider = NSItemProvider(object: URL(fileURLWithPath: "/tmp/notes.txt") as NSURL)
+
+        ImportProcessor.loadSupportedSourceFileUrl(from: [provider]) { url in
+            XCTAssertNil(url)
+            expectation.fulfill()
+        }
+
+        wait(for: [expectation], timeout: 2.0)
+    }
+
+    func testDocumentImportSourceFileSelectsExpandsAndProcessesImportProcessor() async throws {
+        let tempUrl = FileManager.default.temporaryDirectory
+            .appendingPathComponent("drop-import-\(UUID().uuidString).en.srt")
+        try "1\n00:00:01,000 --> 00:00:02,000\nHello\n".write(to: tempUrl, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: tempUrl) }
+
+        let document = await MainActor.run { PleasantTranslateDocument() }
+        let importProcessor = try XCTUnwrap(document.processors.first(where: { $0 is ImportProcessor }) as? ImportProcessor)
+        let exportProcessor = try XCTUnwrap(document.processors.first(where: { $0 is ExportProcessor }))
+
+        await MainActor.run {
+            document.selectedProcessorId = .processorId(exportProcessor.id)
+            document.autoexpand(exportProcessor)
+        }
+
+        await document.importSourceFile(at: tempUrl)
+
+        let selectedId = await MainActor.run { document.selectedProcessorId }
+        let isExpanded = await MainActor.run { importProcessor.isUIExpanded }
+        let sourceUrl = await MainActor.run { importProcessor.sourceFileUrl }
+        XCTAssertEqual(selectedId, .processorId(importProcessor.id))
+        XCTAssertTrue(isExpanded)
+        XCTAssertEqual(sourceUrl, tempUrl)
+    }
+
     func testDecodeLegacyImportProcessorDefaultsToPurge() throws {
         let json = """
         {

@@ -24,6 +24,7 @@
 
 import SwiftUI
 import Combine
+import UniformTypeIdentifiers
 
 enum HtmlTagHandling: String, CaseIterable, Codable, Identifiable {
     case purge
@@ -117,6 +118,34 @@ class ImportProcessor: Processor {
     }
 
     // MARK: - API
+    static let supportedSourceExtensions: Set<String> = ["srt", "mkv"]
+
+    static func isSupportedSourceFile(_ url: URL) -> Bool {
+        supportedSourceExtensions.contains(url.pathExtension.lowercased())
+    }
+
+    static func isSupportedSourceFileName(_ fileName: String) -> Bool {
+        let ext = (fileName as NSString).pathExtension.lowercased()
+        return supportedSourceExtensions.contains(ext)
+    }
+
+    static func loadSupportedSourceFileUrl(from providers: [NSItemProvider], completion: @escaping (URL?) -> Void) {
+        let fileUrlType = UTType.fileURL.identifier
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(fileUrlType) }) else {
+            completion(nil)
+            return
+        }
+        provider.loadDataRepresentation(forTypeIdentifier: fileUrlType) { data, _ in
+            guard let data,
+                  let url = URL(dataRepresentation: data, relativeTo: nil),
+                  isSupportedSourceFile(url) else {
+                completion(nil)
+                return
+            }
+            completion(url)
+        }
+    }
+
     var isMkvSource: Bool {
         sourceFileUrl?.pathExtension.lowercased() == "mkv"
     }

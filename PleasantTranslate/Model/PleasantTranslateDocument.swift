@@ -139,6 +139,15 @@ class PleasantTranslateDocument: FileDocument, ObservableObject {
         guard let importProcessor = processors.first(where: { $0 is ImportProcessor }) as? ImportProcessor else { return nil }
         return importProcessor.sourceFileUrl
     }
+
+    @MainActor
+    func importSourceFile(at url: URL) async {
+        guard let importProcessor = processors.first(where: { $0 is ImportProcessor }) as? ImportProcessor else { return }
+        selectedProcessorId = .processorId(importProcessor.id)
+        autoexpand(importProcessor)
+        importProcessor.resetSourceFileUrl(url)
+        await importProcessor.process()
+    }
     
     // MARK: - ViewModel
     lazy var explicitSourceLanguages: [DisplayableOption<LanguageTwoLetterCode, any SourceLanguageHandler>] = {
